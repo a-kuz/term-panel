@@ -1,4 +1,4 @@
-// Прогон панели в мобильном Chromium: секретная ссылка, создание сессии, живой терминал, отправка команд.
+// Прогон панели в мобильном Chromium: секретная ссылка, создание сессии, живой терминал, масштаб, клавиши.
 // PLAYWRIGHT=<путь к node_modules/playwright> ORIGIN=http://localhost:7682 node test/e2e.mjs
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -66,14 +66,28 @@ try {
 
   check(await waitTerminal(page, `[${name}`.slice(0, 9)), "live terminal is attached to the new session over websocket");
 
+  const typeInSession = (cmd) => execFileSync(TMUX, ["send-keys", "-t", `=${name}:`, cmd, "Enter"]);
   const marker = `panel-${Date.now()}`;
   const reversed = marker.split("").reverse().join("");
-  await page.fill("#cmd", `echo ${marker} | rev`);
-  await page.click("#composer button[type=submit]");
-  check(await waitTerminal(page, reversed), "command from the composer runs and its output shows in the live terminal");
+  typeInSession(`echo ${marker} | rev`);
+  check(await waitTerminal(page, reversed), "output of the session shows in the live terminal");
 
-  await page.fill("#cmd", "sleep 30");
-  await page.click("#composer button[type=submit]");
+  const termState = () => page.frames().find((f) => f.url().includes("/tty/")).evaluate(() => ({ font: window.term.options.fontSize, cols: window.term.cols }));
+  const paneWidth = () => Number(execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{window_width}"]).toString().trim());
+  const before = await termState();
+  check(before.font === 13 && (await page.textContent("#zoomValue")) === "13", `terminal starts at font 13 (${before.font}, ${before.cols} cols)`);
+  await page.click("#zoomIn");
+  await page.click("#zoomIn");
+  await page.click("#zoomIn");
+  await page.waitForTimeout(500);
+  const bigger = await termState();
+  check(bigger.font === 16 && bigger.cols < before.cols, `A+ x3 enlarges the font and fits fewer columns (${bigger.font}, ${bigger.cols} cols)`);
+  check(paneWidth() === bigger.cols, `tmux window follows the new width (${paneWidth()})`);
+  await page.click("#zoomOut");
+  await page.waitForTimeout(300);
+  check((await termState()).font === 15, "A− shrinks the font by one");
+
+  typeInSession("sleep 30");
   const paneCommand = () => execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{pane_current_command}"]).toString().trim();
   for (let i = 0; i < 40 && !/sleep$/.test(paneCommand()); i++) await page.waitForTimeout(250);
   check(/sleep$/.test(paneCommand()), `sleep is running (pane runs ${paneCommand()})`);
@@ -82,7 +96,6 @@ try {
   const pane = paneCommand();
   check(!/sleep$/.test(pane), `Ctrl-C button interrupts it (pane runs ${pane})`);
 
-  check(await page.locator("#chips button", { hasText: "sleep 30" }).count() === 1, "sent command lands in history chips");
   await page.screenshot({ path: path.join(shots, "term.png") });
 
   await page.click("#screenBtn");
@@ -92,7 +105,10 @@ try {
 
   await page.reload();
   await page.waitForSelector("#term", { state: "visible" });
-  check(await waitTerminal(page, `[${name}`.slice(0, 9)), "reload reopens the session from the URL");
+  const reopened = await waitTerminal(page, `[${name}`.slice(0, 9));
+  check(reopened, `reload reopens the session from the URL${reopened ? "" : `; frames: ${page.frames().map((f) => f.url())}; tail: ${(await terminalText(page)).trim().split("\n").slice(-3).join(" | ")}`}`);
+  await page.waitForTimeout(500);
+  check((await termState()).font === 15, "chosen font size survives the reload");
 
   await page.click("#backBtn");
   await page.waitForSelector(`.session .name:text-is("${name}")`);

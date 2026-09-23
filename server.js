@@ -213,16 +213,11 @@ async function handleApi(req, res, url) {
 
   if (parts[3] === "send" && req.method === "POST") {
     const body = await readJson(req);
-    if (typeof body.text === "string" && body.text.length) {
-      await tmux(["send-keys", "-t", target, "-l", body.text]);
-      if (body.enter !== false) await tmux(["send-keys", "-t", target, "Enter"]);
+    const keys = Array.isArray(body.keys) ? body.keys : [];
+    for (const k of keys) {
+      if (!KEYS.has(k)) return send(res, 400, { error: `key ${k} is not allowed` });
     }
-    if (Array.isArray(body.keys)) {
-      for (const k of body.keys) {
-        if (!KEYS.has(k)) return send(res, 400, { error: `key ${k} is not allowed` });
-      }
-      if (body.keys.length) await tmux(["send-keys", "-t", target, ...body.keys]);
-    }
+    if (keys.length) await tmux(["send-keys", "-t", target, ...keys]);
     return send(res, 200, { ok: true });
   }
 

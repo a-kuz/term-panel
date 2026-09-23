@@ -6,3 +6,4 @@ tunnel.log
 test/shots/
 .scratch.log
 jar
+.scratch/

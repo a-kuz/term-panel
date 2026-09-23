@@ -38,15 +38,12 @@
 
   #term { flex:1; display:flex; flex-direction:column; min-height:0; }
   #term iframe { flex:1; border:0; width:100%; background:#000; min-height:0; }
-  .keys { display:flex; gap:6px; overflow-x:auto; padding:6px 8px; border-top:1px solid var(--line); background:var(--panel); scrollbar-width:none; }
+  .keys { display:flex; gap:6px; overflow-x:auto; padding:6px 8px calc(6px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--panel); scrollbar-width:none; }
   .keys::-webkit-scrollbar { display:none; }
   .keys button { flex:none; padding:6px 10px; font-size:14px; font-family:ui-monospace, Menlo, monospace; }
-  .composer { display:flex; gap:6px; padding:6px 8px calc(6px + env(safe-area-inset-bottom)); background:var(--panel); }
-  .composer input { font-family:ui-monospace, Menlo, monospace; font-size:16px; }
-  .chips { display:flex; gap:6px; overflow-x:auto; padding:0 8px 6px; background:var(--panel); scrollbar-width:none; }
-  .chips:empty { display:none; }
-  .chips button { flex:none; font-family:ui-monospace, Menlo, monospace; font-size:13px; padding:4px 10px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .chips button.fav { border-color:#d29922; }
+  .zoom { display:flex; align-items:center; gap:4px; }
+  .zoom button { padding:6px 10px; font-family:ui-monospace, Menlo, monospace; }
+  .zoom span { min-width:2ch; text-align:center; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
 
   #screen { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; z-index:10; padding-top:env(safe-area-inset-top); }
   #screen pre { flex:1; margin:0; overflow:auto; padding:12px; font:12px/1.35 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-all; user-select:text; -webkit-user-select:text; }
@@ -75,17 +72,16 @@
   <header>
     <button id="backBtn">‹</button>
     <h1 id="termTitle"></h1>
+    <div class="zoom">
+      <button id="zoomOut" title="Мельче">A−</button>
+      <span id="zoomValue"></span>
+      <button id="zoomIn" title="Крупнее">A+</button>
+    </div>
     <button id="screenBtn" title="Текст экрана для копирования">Текст</button>
     <button id="reloadBtn" title="Переподключить">↻</button>
   </header>
   <iframe id="frame" allow="clipboard-read; clipboard-write"></iframe>
   <div class="keys" id="keys"></div>
-  <div class="chips" id="chips"></div>
-  <form class="composer" id="composer">
-    <input id="cmd" placeholder="Команда" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" autocomplete="off">
-    <button type="button" id="favBtn" title="В избранное">☆</button>
-    <button class="primary" type="submit">⏎</button>
-  </form>
 </section>
 
 <section id="screen" class="hidden">
@@ -163,38 +159,51 @@ function openSession(name) {
   $("termTitle").textContent = name;
   show("term");
   $("frame").src = `tty/?arg=${encodeURIComponent(name)}`;
-  renderChips();
 }
 
-// история и избранное команд — на устройстве
-const store = {
-  get(k) { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } },
-  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
-};
+// Масштаб — размер шрифта xterm внутри iframe ttyd, хранится на устройстве.
+const FONT_MIN = 6, FONT_MAX = 32, FONT_DEFAULT = 13;
+let fontSize = Number(localStorage.getItem("fontSize")) || FONT_DEFAULT;
 
-function renderChips() {
-  const favs = store.get("favs");
-  const hist = store.get("history").filter((c) => !favs.includes(c)).slice(0, 15);
-  const root = $("chips");
-  root.innerHTML = "";
-  for (const [list, cls] of [[favs, "fav"], [hist, ""]]) {
-    for (const c of list) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = cls;
-      b.textContent = c;
-      b.onclick = () => { $("cmd").value = c; $("cmd").focus(); };
-      if (cls === "fav") b.oncontextmenu = (e) => { e.preventDefault(); if (confirm(`Убрать «${c}» из избранного?`)) { store.set("favs", favs.filter((x) => x !== c)); renderChips(); } };
-      root.appendChild(b);
-    }
-  }
+function applyFont() {
+  $("zoomValue").textContent = fontSize;
+  const win = $("frame").contentWindow;
+  const term = win && win.term;
+  if (!term) return;
+  if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize;
+  // ttyd подгоняет число колонок и строк под окно по событию resize, tmux получает новый размер
+  win.dispatchEvent(new Event("resize"));
 }
 
-function remember(cmd) {
-  const hist = [cmd, ...store.get("history").filter((c) => c !== cmd)].slice(0, 50);
-  store.set("history", hist);
-  renderChips();
+function zoom(delta) {
+  fontSize = Math.min(FONT_MAX, Math.max(FONT_MIN, fontSize + delta));
+  localStorage.setItem("fontSize", String(fontSize));
+  applyFont();
 }
+
+// ttyd создаёт window.term после асинхронного запроса токена, то есть уже после load iframe,
+// а свои настройки (fontSize в их числе) выставляет при подключении сокета, до первого вывода.
+// Поэтому размер применяется в момент появления терминала и ещё раз после первой записи в него.
+function hookTerm(term) {
+  const sub = term.onWriteParsed(() => { sub.dispose(); applyFont(); });
+  applyFont();
+}
+
+$("frame").addEventListener("load", () => {
+  const win = $("frame").contentWindow;
+  if (!win || !win.location.pathname.includes("/tty/")) return;
+  if (win.term) return hookTerm(win.term);
+  let value;
+  Object.defineProperty(win, "term", {
+    configurable: true,
+    get: () => value,
+    set: (term) => { value = term; if (term) hookTerm(term); },
+  });
+});
+
+$("zoomOut").onclick = () => zoom(-1);
+$("zoomIn").onclick = () => zoom(1);
+$("zoomValue").textContent = fontSize;
 
 async function sendKeys(keys) {
   if (!current) return;
@@ -208,26 +217,6 @@ for (const [label, keys] of KEYS) {
   b.onclick = () => sendKeys(keys);
   $("keys").appendChild(b);
 }
-
-$("composer").onsubmit = async (e) => {
-  e.preventDefault();
-  const text = $("cmd").value;
-  if (!current) return;
-  if (!text) return sendKeys(["Enter"]);
-  try {
-    await api("POST", `api/sessions/${encodeURIComponent(current)}/send`, { text, enter: true });
-    remember(text);
-    $("cmd").value = "";
-  } catch (err) { alert(err.message); }
-};
-
-$("favBtn").onclick = () => {
-  const c = $("cmd").value.trim();
-  if (!c) return alert("Сначала введите команду");
-  const favs = store.get("favs");
-  if (!favs.includes(c)) store.set("favs", [c, ...favs]);
-  renderChips();
-};
 
 $("newForm").onsubmit = async (e) => {
   e.preventDefault();
