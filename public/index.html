@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Терминалы</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#2f81f7; --danger:#f85149; --ok:#3fb950; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; padding-top:env(safe-area-inset-top); }
+  button, input { font:inherit; color:inherit; }
+  button { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button:active { background:#21262d; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--danger); }
+  input { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; width:100%; }
+  input:focus { outline:none; border-color:var(--accent); }
+  .hidden { display:none !important; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:16px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .muted { color:var(--muted); font-size:13px; }
+  .error { color:var(--danger); font-size:14px; min-height:1.2em; }
+
+  #login { margin:auto; width:min(340px, 90vw); display:flex; flex-direction:column; gap:12px; }
+
+  #list { flex:1; overflow:auto; padding:12px; padding-bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:12px; }
+  form.new { display:grid; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .session { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .session .info { flex:1; min-width:0; }
+  .session .name { font-weight:600; }
+  .session .meta { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
+  .dot.on { background:var(--ok); }
+
+  #term { flex:1; display:flex; flex-direction:column; min-height:0; }
+  #term iframe { flex:1; border:0; width:100%; background:#000; min-height:0; }
+  .keys { display:flex; gap:6px; overflow-x:auto; padding:6px 8px; border-top:1px solid var(--line); background:var(--panel); scrollbar-width:none; }
+  .keys::-webkit-scrollbar { display:none; }
+  .keys button { flex:none; padding:6px 10px; font-size:14px; font-family:ui-monospace, Menlo, monospace; }
+  .composer { display:flex; gap:6px; padding:6px 8px calc(6px + env(safe-area-inset-bottom)); background:var(--panel); }
+  .composer input { font-family:ui-monospace, Menlo, monospace; font-size:16px; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:0 8px 6px; background:var(--panel); scrollbar-width:none; }
+  .chips:empty { display:none; }
+  .chips button { flex:none; font-family:ui-monospace, Menlo, monospace; font-size:13px; padding:4px 10px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chips button.fav { border-color:#d29922; }
+
+  #screen { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; z-index:10; padding-top:env(safe-area-inset-top); }
+  #screen pre { flex:1; margin:0; overflow:auto; padding:12px; font:12px/1.35 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-all; user-select:text; -webkit-user-select:text; }
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden">
+  <h2 style="margin:0">Терминалы</h2>
+  <input id="password" type="password" placeholder="Пароль" autocomplete="current-password">
+  <button class="primary" id="loginBtn">Войти</button>
+  <div class="error" id="loginError"></div>
+</section>
+
+<section id="listView" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+  <header>
+    <h1>Сессии tmux</h1>
+    <button id="refreshBtn" title="Обновить">↻</button>
+    <button id="logoutBtn">Выйти</button>
+  </header>
+  <div id="list">
+    <form class="new" id="newForm">
+      <input id="newName" placeholder="Имя сессии" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+      <input id="newCwd" placeholder="Папка (по умолчанию ~)" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="newCmd" placeholder="Команда при старте (необязательно)" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="primary" type="submit">Создать сессию</button>
+      <div class="error" id="newError"></div>
+    </form>
+    <div id="sessions"></div>
+  </div>
+</section>
+
+<section id="term" class="hidden">
+  <header>
+    <button id="backBtn">‹</button>
+    <h1 id="termTitle"></h1>
+    <button id="screenBtn" title="Текст экрана для копирования">Текст</button>
+    <button id="reloadBtn" title="Переподключить">↻</button>
+  </header>
+  <iframe id="frame" allow="clipboard-read; clipboard-write"></iframe>
+  <div class="keys" id="keys"></div>
+  <div class="chips" id="chips"></div>
+  <form class="composer" id="composer">
+    <input id="cmd" placeholder="Команда" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" autocomplete="off">
+    <button type="button" id="favBtn" title="В избранное">☆</button>
+    <button class="primary" type="submit">⏎</button>
+  </form>
+</section>
+
+<section id="screen" class="hidden">
+  <header>
+    <button id="screenClose">‹</button>
+    <h1>Текст экрана</h1>
+    <button id="screenCopy">Копировать</button>
+  </header>
+  <pre id="screenText"></pre>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const KEYS = [
+  ["^C", ["C-c"]], ["Tab", ["Tab"]], ["Esc", ["Escape"]], ["↑", ["Up"]], ["↓", ["Down"]], ["←", ["Left"]], ["→", ["Right"]],
+  ["⏎", ["Enter"]], ["^D", ["C-d"]], ["^Z", ["C-z"]], ["^L", ["C-l"]], ["^R", ["C-r"]], ["^U", ["C-u"]], ["^W", ["C-w"]],
+  ["⌫", ["BSpace"]], ["y", ["y"]], ["n", ["n"]], ["q", ["q"]], ["PgUp", ["PPage"]], ["PgDn", ["NPage"]],
+];
+let current = null;
+
+async function api(method, url, body) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url !== "api/login") { show("login"); throw new Error("unauthorized"); }
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function show(view) {
+  $("login").classList.toggle("hidden", view !== "login");
+  $("listView").classList.toggle("hidden", view !== "list");
+  $("term").classList.toggle("hidden", view !== "term");
+  if (view !== "term") $("frame").src = "about:blank";
+}
+
+function ago(ms) {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s} с назад`;
+  if (s < 3600) return `${Math.round(s / 60)} мин назад`;
+  if (s < 86400) return `${Math.round(s / 3600)} ч назад`;
+  return `${Math.round(s / 86400)} дн назад`;
+}
+
+function shortPath(p) { return p ? p.replace(/^\/Users\/[^/]+/, "~") : ""; }
+
+async function loadSessions() {
+  const { sessions } = await api("GET", "api/sessions");
+  const root = $("sessions");
+  root.innerHTML = "";
+  if (!sessions.length) root.innerHTML = '<div class="muted" style="text-align:center;padding:20px">Сессий нет</div>';
+  for (const s of sessions) {
+    const el = document.createElement("div");
+    el.className = "session";
+    el.innerHTML = `<span class="dot ${s.attached ? "on" : ""}"></span><div class="info"><div class="name"></div><div class="meta"></div></div><button class="danger">✕</button>`;
+    el.querySelector(".name").textContent = s.name;
+    el.querySelector(".meta").textContent = `${s.command} · ${shortPath(s.cwd)} · ${ago(s.activity)}`;
+    el.querySelector(".info").onclick = () => openSession(s.name);
+    el.querySelector("button").onclick = async () => {
+      if (!confirm(`Закрыть сессию ${s.name}? Всё, что в ней запущено, завершится.`)) return;
+      await api("DELETE", `api/sessions/${encodeURIComponent(s.name)}`).catch((e) => alert(e.message));
+      loadSessions();
+    };
+    root.appendChild(el);
+  }
+}
+
+function openList() {
+  current = null;
+  history.replaceState(null, "", location.pathname);
+  show("list");
+  loadSessions().catch(() => {});
+}
+
+function openSession(name) {
+  current = name;
+  history.replaceState(null, "", `#${encodeURIComponent(name)}`);
+  $("termTitle").textContent = name;
+  show("term");
+  $("frame").src = `tty/?arg=${encodeURIComponent(name)}`;
+  renderChips();
+}
+
+// история и избранное команд — на устройстве
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } },
+  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
+};
+
+function renderChips() {
+  const favs = store.get("favs");
+  const hist = store.get("history").filter((c) => !favs.includes(c)).slice(0, 15);
+  const root = $("chips");
+  root.innerHTML = "";
+  for (const [list, cls] of [[favs, "fav"], [hist, ""]]) {
+    for (const c of list) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls;
+      b.textContent = c;
+      b.onclick = () => { $("cmd").value = c; $("cmd").focus(); };
+      if (cls === "fav") b.oncontextmenu = (e) => { e.preventDefault(); if (confirm(`Убрать «${c}» из избранного?`)) { store.set("favs", favs.filter((x) => x !== c)); renderChips(); } };
+      root.appendChild(b);
+    }
+  }
+}
+
+function remember(cmd) {
+  const hist = [cmd, ...store.get("history").filter((c) => c !== cmd)].slice(0, 50);
+  store.set("history", hist);
+  renderChips();
+}
+
+async function sendKeys(keys) {
+  if (!current) return;
+  await api("POST", `api/sessions/${encodeURIComponent(current)}/send`, { keys }).catch((e) => alert(e.message));
+}
+
+for (const [label, keys] of KEYS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.onclick = () => sendKeys(keys);
+  $("keys").appendChild(b);
+}
+
+$("composer").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("cmd").value;
+  if (!current) return;
+  if (!text) return sendKeys(["Enter"]);
+  try {
+    await api("POST", `api/sessions/${encodeURIComponent(current)}/send`, { text, enter: true });
+    remember(text);
+    $("cmd").value = "";
+  } catch (err) { alert(err.message); }
+};
+
+$("favBtn").onclick = () => {
+  const c = $("cmd").value.trim();
+  if (!c) return alert("Сначала введите команду");
+  const favs = store.get("favs");
+  if (!favs.includes(c)) store.set("favs", [c, ...favs]);
+  renderChips();
+};
+
+$("newForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("newError").textContent = "";
+  const name = $("newName").value.trim();
+  try {
+    await api("POST", "api/sessions", { name, cwd: $("newCwd").value.trim(), command: $("newCmd").value.trim() });
+    $("newName").value = ""; $("newCmd").value = "";
+    openSession(name);
+  } catch (err) { $("newError").textContent = err.message; }
+};
+
+$("loginBtn").onclick = async () => {
+  $("loginError").textContent = "";
+  try {
+    await api("POST", "api/login", { password: $("password").value });
+    $("password").value = "";
+    route();
+  } catch (err) { $("loginError").textContent = err.message; }
+};
+$("password").onkeydown = (e) => { if (e.key === "Enter") $("loginBtn").click(); };
+
+$("logoutBtn").onclick = async () => { await api("POST", "api/logout"); show("login"); };
+$("refreshBtn").onclick = () => loadSessions();
+$("backBtn").onclick = openList;
+$("reloadBtn").onclick = () => { if (current) $("frame").src = `tty/?arg=${encodeURIComponent(current)}&r=${Date.now()}`; };
+
+$("screenBtn").onclick = async () => {
+  try {
+    const { text } = await api("GET", `api/sessions/${encodeURIComponent(current)}/screen`);
+    $("screenText").textContent = text;
+    $("screen").classList.remove("hidden");
+    $("screenText").scrollTop = $("screenText").scrollHeight;
+  } catch (err) { alert(err.message); }
+};
+$("screenClose").onclick = () => $("screen").classList.add("hidden");
+$("screenCopy").onclick = async () => {
+  await navigator.clipboard.writeText($("screenText").textContent).then(() => { $("screenCopy").textContent = "Скопировано"; setTimeout(() => ($("screenCopy").textContent = "Копировать"), 1500); }, () => alert("Не удалось скопировать"));
+};
+
+// список обновляется при возврате в приложение
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !$("listView").classList.contains("hidden")) loadSessions().catch(() => {});
+});
+
+async function route() {
+  try { await api("GET", "api/me"); } catch { return; }
+  const name = decodeURIComponent(location.hash.slice(1));
+  if (name) openSession(name); else openList();
+}
+route();
+</script>
+</body>
+</html>

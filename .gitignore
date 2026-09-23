@@ -1,0 +1,8 @@
+config.json
+run/
+*.log
+panel.log
+tunnel.log
+test/shots/
+.scratch.log
+jar
