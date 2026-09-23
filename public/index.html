@@ -27,8 +27,6 @@
   .muted { color:var(--muted); font-size:13px; }
   .error { color:var(--danger); font-size:14px; min-height:1.2em; }
 
-  #login { margin:auto; width:min(340px, 90vw); display:flex; flex-direction:column; gap:12px; }
-
   #list { flex:1; overflow:auto; padding:12px; padding-bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:12px; }
   form.new { display:grid; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
   .session { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
@@ -56,18 +54,10 @@
 </head>
 <body>
 
-<section id="login" class="hidden">
-  <h2 style="margin:0">Терминалы</h2>
-  <input id="password" type="password" placeholder="Пароль" autocomplete="current-password">
-  <button class="primary" id="loginBtn">Войти</button>
-  <div class="error" id="loginError"></div>
-</section>
-
 <section id="listView" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
   <header>
     <h1>Сессии tmux</h1>
     <button id="refreshBtn" title="Обновить">↻</button>
-    <button id="logoutBtn">Выйти</button>
   </header>
   <div id="list">
     <form class="new" id="newForm">
@@ -119,13 +109,11 @@ let current = null;
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && url !== "api/login") { show("login"); throw new Error("unauthorized"); }
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
 
 function show(view) {
-  $("login").classList.toggle("hidden", view !== "login");
   $("listView").classList.toggle("hidden", view !== "list");
   $("term").classList.toggle("hidden", view !== "term");
   if (view !== "term") $("frame").src = "about:blank";
@@ -252,17 +240,6 @@ $("newForm").onsubmit = async (e) => {
   } catch (err) { $("newError").textContent = err.message; }
 };
 
-$("loginBtn").onclick = async () => {
-  $("loginError").textContent = "";
-  try {
-    await api("POST", "api/login", { password: $("password").value });
-    $("password").value = "";
-    route();
-  } catch (err) { $("loginError").textContent = err.message; }
-};
-$("password").onkeydown = (e) => { if (e.key === "Enter") $("loginBtn").click(); };
-
-$("logoutBtn").onclick = async () => { await api("POST", "api/logout"); show("login"); };
 $("refreshBtn").onclick = () => loadSessions();
 $("backBtn").onclick = openList;
 $("reloadBtn").onclick = () => { if (current) $("frame").src = `tty/?arg=${encodeURIComponent(current)}&r=${Date.now()}`; };
@@ -285,8 +262,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !$("listView").classList.contains("hidden")) loadSessions().catch(() => {});
 });
 
-async function route() {
-  try { await api("GET", "api/me"); } catch { return; }
+function route() {
   const name = decodeURIComponent(location.hash.slice(1));
   if (name) openSession(name); else openList();
 }

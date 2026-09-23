@@ -13,8 +13,6 @@ const TTYD_SOCKET = path.join(RUN_DIR, "ttyd.sock");
 const PORT = Number(process.env.PORT || 7682);
 const TMUX = process.env.TMUX_BIN || "/opt/homebrew/bin/tmux";
 const TTYD = process.env.TTYD_BIN || "/opt/homebrew/bin/ttyd";
-const COOKIE = "tp_session";
-const SESSION_DAYS = 30;
 const NAME_RE = /^[A-Za-z0-9_.-]{1,40}$/;
 const KEYS = new Set(["Enter", "C-c", "C-d", "C-z", "C-l", "C-r", "C-a", "C-e", "C-u", "C-w", "Tab", "BTab", "Escape", "Up", "Down", "Left", "Right", "PPage", "NPage", "Home", "End", "BSpace", "y", "n", "q"]);
 
@@ -32,14 +30,7 @@ function saveConfig(cfg) {
 }
 
 function loadConfig() {
-  if (!fs.existsSync(CONFIG_PATH)) {
-    const cfg = {
-      prefix: nanoid(),
-      password: crypto.randomBytes(12).toString("base64url"),
-      secret: crypto.randomBytes(32).toString("hex"),
-    };
-    saveConfig(cfg);
-  }
+  if (!fs.existsSync(CONFIG_PATH)) saveConfig({ prefix: nanoid() });
   const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
   if (!cfg.prefix) { cfg.prefix = nanoid(); saveConfig(cfg); }
   return cfg;
@@ -47,18 +38,11 @@ function loadConfig() {
 
 const PUBLIC_HOST = process.env.PUBLIC_HOST || "term.a-kuz.online";
 
-// Команды обслуживания: смена пароля и ссылки выходят из всех устройств (меняется secret);
-// сервер перечитывает config.json только при старте, поэтому после них нужен перезапуск.
+// Доступ — только знание секретного префикса. new-link выдаёт новый; сервер читает config.json при старте.
 const command = process.argv[2];
-if (command === "set-password" || command === "new-link" || command === "link") {
+if (command === "new-link" || command === "link") {
   const cfg = loadConfig();
-  if (command === "set-password") {
-    const pw = process.argv[3];
-    if (!pw || pw.length < 8) { console.error("usage: node server.js set-password <min 8 chars>"); process.exit(2); }
-    cfg.password = pw;
-  }
-  if (command === "new-link") cfg.prefix = nanoid();
-  if (command !== "link") { cfg.secret = crypto.randomBytes(32).toString("hex"); saveConfig(cfg); }
+  if (command === "new-link") { cfg.prefix = nanoid(); saveConfig(cfg); }
   console.log(`https://${PUBLIC_HOST}/${cfg.prefix}/`);
   process.exit(0);
 }
@@ -66,73 +50,11 @@ if (command === "set-password" || command === "new-link" || command === "link") 
 const config = loadConfig();
 const BASE = `/${config.prefix}`;
 
-// --- auth ---
-
-function sign(value) {
-  return crypto.createHmac("sha256", config.secret).update(value).digest("base64url");
-}
-
-function issueToken() {
-  const exp = String(Date.now() + SESSION_DAYS * 86400_000);
-  return `${exp}.${sign(exp)}`;
-}
-
-function validToken(token) {
-  if (!token) return false;
-  const [exp, mac] = token.split(".");
-  if (!exp || !mac) return false;
-  const expected = sign(exp);
-  if (mac.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return false;
-  return Number(exp) > Date.now();
-}
-
-function cookies(req) {
-  const out = {};
-  for (const part of (req.headers.cookie || "").split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return out;
-}
-
-function authed(req) {
-  return validToken(cookies(req)[COOKIE]);
-}
-
-function clientIp(req) {
-  return req.headers["cf-connecting-ip"] || req.socket.remoteAddress || "?";
-}
-
 // Запросы, меняющие состояние, и WebSocket принимаются только со своей страницы.
 function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return req.method === "GET";
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
-}
-
-const failures = new Map(); // ip -> { count, until }
-const MAX_FAILURES = 5;
-const LOCK_MS = 15 * 60_000;
-
-function locked(ip) {
-  const f = failures.get(ip);
-  if (!f) return false;
-  if (f.until && f.until > Date.now()) return true;
-  if (f.until) failures.delete(ip);
-  return false;
-}
-
-function recordFailure(ip) {
-  const f = failures.get(ip) || { count: 0, until: 0 };
-  f.count += 1;
-  if (f.count >= MAX_FAILURES) { f.until = Date.now() + LOCK_MS; f.count = 0; }
-  failures.set(ip, f);
-}
-
-function passwordMatches(pw) {
-  const a = crypto.createHash("sha256").update(String(pw)).digest();
-  const b = crypto.createHash("sha256").update(config.password).digest();
-  return crypto.timingSafeEqual(a, b);
 }
 
 // --- tmux ---
@@ -196,7 +118,7 @@ function startTtyd() {
 }
 
 function proxyHttp(req, res) {
-  const upstream = http.request({ socketPath: TTYD_SOCKET, method: req.method, path: req.url, headers: { ...req.headers, cookie: "" } }, (up) => {
+  const upstream = http.request({ socketPath: TTYD_SOCKET, method: req.method, path: req.url, headers: req.headers }, (up) => {
     res.writeHead(up.statusCode, up.headers);
     up.pipe(res);
   });
@@ -208,7 +130,6 @@ function proxyUpgrade(req, socket, head) {
   const upstream = net.connect(TTYD_SOCKET, () => {
     const lines = [`${req.method} ${req.url} HTTP/1.1`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
-      if (req.rawHeaders[i].toLowerCase() === "cookie") continue;
       lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
     }
     upstream.write(lines.join("\r\n") + "\r\n\r\n");
@@ -261,30 +182,6 @@ function serveStatic(res, pathname) {
 
 async function handleApi(req, res, url) {
   const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
-
-  if (req.method === "POST" && url.pathname === "/api/login") {
-    const ip = clientIp(req);
-    if (locked(ip)) return send(res, 429, { error: "Слишком много попыток, подождите 15 минут" });
-    const body = await readJson(req);
-    if (!passwordMatches(body.password || "")) {
-      recordFailure(ip);
-      console.error(`[auth] failed login from ${ip}`);
-      return send(res, 401, { error: "Неверный пароль" });
-    }
-    failures.delete(ip);
-    console.error(`[auth] login from ${ip}`);
-    return send(res, 200, { ok: true }, {
-      "set-cookie": `${COOKIE}=${issueToken()}; Path=${BASE}/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`,
-    });
-  }
-
-  if (req.method === "POST" && url.pathname === "/api/logout") {
-    return send(res, 200, { ok: true }, { "set-cookie": `${COOKIE}=; Path=${BASE}/; HttpOnly; Secure; SameSite=Strict; Max-Age=0` });
-  }
-
-  if (!authed(req)) return send(res, 401, { error: "unauthorized" });
-
-  if (req.method === "GET" && url.pathname === "/api/me") return send(res, 200, { ok: true });
 
   if (parts[1] !== "sessions") return send(res, 404, { error: "not found" });
 
@@ -347,10 +244,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "GET" && !sameOrigin(req)) return send(res, 403, { error: "bad origin" });
     if (STATIC[url.pathname] && req.method === "GET") return serveStatic(res, url.pathname);
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
-    if (url.pathname === "/tty" || url.pathname.startsWith("/tty/")) {
-      if (!authed(req)) return send(res, 401, "unauthorized");
-      return proxyHttp(req, res);
-    }
+    if (url.pathname === "/tty" || url.pathname.startsWith("/tty/")) return proxyHttp(req, res);
     send(res, 404, "not found");
   } catch (e) {
     console.error(`[api] ${req.method} ${url.pathname}: ${e.message}`);
@@ -360,8 +254,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.on("upgrade", (req, socket, head) => {
-  if (!req.url.startsWith(`${BASE}/tty/`) || !authed(req) || !sameOrigin(req)) {
-    socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+  if (!req.url.startsWith(`${BASE}/tty/`) || !sameOrigin(req)) {
+    socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
     return;
   }
   proxyUpgrade(req, socket, head);
