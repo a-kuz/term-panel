@@ -87,8 +87,49 @@ try {
   await page.waitForTimeout(300);
   check((await termState()).font === 15, "A− shrinks the font by one");
 
-  typeInSession("sleep 30");
+  const font = await page.frames().find((f) => f.url().includes("/tty/")).evaluate(() => ({ family: window.term.options.fontFamily, loaded: document.fonts.check('13px "MesloLGS NF"') }));
+  check(font.family.includes("MesloLGS NF") && font.loaded, `terminal uses MesloLGS NF (${font.family}, loaded ${font.loaded})`);
+
+  typeInSession("cat -v");
+  await page.waitForTimeout(500);
+  await page.click("#keys button:has-text('^B')");
+  typeInSession("");
+  check(await waitTerminal(page, "^B"), "^B button reaches the program as Ctrl-B");
+  await Promise.all([page.waitForResponse((r) => r.url().includes("/send")), page.click("#keys button:has-text('^C')")]);
+  await page.waitForTimeout(500);
   const paneCommand = () => execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{pane_current_command}"]).toString().trim();
+
+  // прокрутка: история из 300 строк, свайп пальцем вниз листает её вверх
+  typeInSession("seq 1 300");
+  const historySize = () => Number(execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{history_size}"]).toString().trim());
+  for (let i = 0; i < 40 && historySize() < 250; i++) await page.waitForTimeout(250);
+  check(historySize() >= 250, `tmux history holds the output (${historySize()} lines)`);
+  const scrollState = () => execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{pane_in_mode} #{scroll_position}"]).toString().trim().split(" ").map(Number);
+  const cdp = await ctx.newCDPSession(page);
+  const box = await page.locator("#frame").boundingBox();
+  const x = box.x + box.width / 2;
+  const swipe = async (fromY, toY) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: fromY }] });
+    for (let i = 1; i <= 10; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: fromY + ((toY - fromY) * i) / 10 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(1500);
+  };
+  await swipe(box.y + 100, box.y + box.height - 100);
+  const [inMode, pos] = scrollState();
+  check(inMode === 1 && pos >= 15, `swipe down scrolls tmux history up (in copy-mode ${inMode}, position ${pos})`);
+  await swipe(box.y + box.height - 50, box.y + 50);
+  await swipe(box.y + box.height - 50, box.y + 50);
+  await swipe(box.y + box.height - 50, box.y + 50);
+  const [inModeAfter] = scrollState();
+  check(inModeAfter === 0, "swiping back to the bottom leaves copy-mode");
+  await page.mouse.move(x, box.y + box.height / 2);
+  await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(800);
+  const [wheelMode, wheelPos] = scrollState();
+  check(wheelMode === 1 && wheelPos >= 5, `mouse wheel scrolls history too (position ${wheelPos})`);
+  execFileSync(TMUX, ["send-keys", "-t", `=${name}:`, "-X", "cancel"]);
+
+  typeInSession("sleep 30");
   for (let i = 0; i < 40 && !/sleep$/.test(paneCommand()); i++) await page.waitForTimeout(250);
   check(/sleep$/.test(paneCommand()), `sleep is running (pane runs ${paneCommand()})`);
   await page.click("#keys button:has-text('^C')");
@@ -100,7 +141,7 @@ try {
 
   await page.click("#screenBtn");
   await page.waitForSelector("#screen", { state: "visible" });
-  check((await page.textContent("#screenText")).includes(reversed), "screen text view holds the output");
+  check(/\n300\n/.test(await page.textContent("#screenText")), "screen text view holds the latest output");
   await page.click("#screenClose");
 
   await page.reload();

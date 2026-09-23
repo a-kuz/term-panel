@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT || 7682);
 const TMUX = process.env.TMUX_BIN || "/opt/homebrew/bin/tmux";
 const TTYD = process.env.TTYD_BIN || "/opt/homebrew/bin/ttyd";
 const NAME_RE = /^[A-Za-z0-9_.-]{1,40}$/;
-const KEYS = new Set(["Enter", "C-c", "C-d", "C-z", "C-l", "C-r", "C-a", "C-e", "C-u", "C-w", "Tab", "BTab", "Escape", "Up", "Down", "Left", "Right", "PPage", "NPage", "Home", "End", "BSpace", "y", "n", "q"]);
+const KEYS = new Set(["Enter", "C-b", "C-c", "C-d", "C-z", "C-l", "C-r", "C-a", "C-e", "C-u", "C-w", "Tab", "BTab", "Escape", "Up", "Down", "Left", "Right", "PPage", "NPage", "Home", "End", "BSpace", "y", "n", "q"]);
 
 // nanoid: 21 символ из алфавита A-Za-z0-9_-
 function nanoid(size = 21) {
@@ -101,7 +101,6 @@ function startTtyd() {
     "-i", TTYD_SOCKET,
     "-b", `${BASE}/tty`,
     "-W", "-a",
-    "-t", "fontSize=13",
     "-t", "disableLeaveAlert=true",
     "-t", "titleFixed=terminal",
     "/bin/sh", path.join(ROOT, "attach.sh"),
@@ -172,11 +171,14 @@ const STATIC = {
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/icon.svg": ["icon.svg", "image/svg+xml"],
 };
+for (const style of ["Regular", "Bold", "Italic", "BoldItalic"]) {
+  STATIC[`/fonts/MesloLGSNF-${style}.woff2`] = [`fonts/MesloLGSNF-${style}.woff2`, "font/woff2", "public, max-age=31536000, immutable"];
+}
 
 function serveStatic(res, pathname) {
-  const [file, type] = STATIC[pathname];
+  const [file, type, cache = "no-cache"] = STATIC[pathname];
   const body = fs.readFileSync(path.join(ROOT, "public", file));
-  res.writeHead(200, { "content-type": type, "cache-control": "no-cache" });
+  res.writeHead(200, { "content-type": type, "cache-control": cache });
   res.end(body);
 }
 
@@ -218,6 +220,20 @@ async function handleApi(req, res, url) {
       if (!KEYS.has(k)) return send(res, 400, { error: `key ${k} is not allowed` });
     }
     if (keys.length) await tmux(["send-keys", "-t", target, ...keys]);
+    return send(res, 200, { ok: true });
+  }
+
+  // Прокрутка истории tmux: вверх входит в copy-mode (-e выходит из него, когда история долистана до низа).
+  if (parts[3] === "scroll" && req.method === "POST") {
+    const body = await readJson(req);
+    const lines = Math.max(-500, Math.min(500, Math.trunc(Number(body.lines) || 0)));
+    if (lines > 0) {
+      await tmux(["copy-mode", "-e", "-t", target]);
+      await tmux(["send-keys", "-t", target, "-X", "-N", String(lines), "scroll-up"]);
+    } else if (lines < 0) {
+      const inMode = (await tmux(["display-message", "-p", "-t", target, "#{pane_in_mode}"])).trim() === "1";
+      if (inMode) await tmux(["send-keys", "-t", target, "-X", "-N", String(-lines), "scroll-down"]);
+    }
     return send(res, 200, { ok: true });
   }
 

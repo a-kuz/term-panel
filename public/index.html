@@ -96,7 +96,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const KEYS = [
-  ["^C", ["C-c"]], ["Tab", ["Tab"]], ["Esc", ["Escape"]], ["↑", ["Up"]], ["↓", ["Down"]], ["←", ["Left"]], ["→", ["Right"]],
+  ["^C", ["C-c"]], ["^B", ["C-b"]], ["Tab", ["Tab"]], ["Esc", ["Escape"]], ["↑", ["Up"]], ["↓", ["Down"]], ["←", ["Left"]], ["→", ["Right"]],
   ["⏎", ["Enter"]], ["^D", ["C-d"]], ["^Z", ["C-z"]], ["^L", ["C-l"]], ["^R", ["C-r"]], ["^U", ["C-u"]], ["^W", ["C-w"]],
   ["⌫", ["BSpace"]], ["y", ["y"]], ["n", ["n"]], ["q", ["q"]], ["PgUp", ["PPage"]], ["PgDn", ["NPage"]],
 ];
@@ -165,11 +165,20 @@ function openSession(name) {
 const FONT_MIN = 6, FONT_MAX = 32, FONT_DEFAULT = 13;
 let fontSize = Number(localStorage.getItem("fontSize")) || FONT_DEFAULT;
 
+// Шрифт терминала — MesloLGS NF, как в Ghostty и Warp; файлы отдаёт панель.
+const FONT_FAMILY = '"MesloLGS NF", Menlo, monospace';
+const FONT_FACES = [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
+  .map(([file, weight, style]) => `@font-face{font-family:"MesloLGS NF";src:url("${new URL(`fonts/MesloLGSNF-${file}.woff2`, location.href)}") format("woff2");font-weight:${weight};font-style:${style};font-display:block}`)
+  .join("");
+let fontReady = null, fontLoaded = false;
+
+// ttyd при подключении сокета заново выставляет свои fontSize и fontFamily, поэтому применяются оба
 function applyFont() {
   $("zoomValue").textContent = fontSize;
   const win = $("frame").contentWindow;
   const term = win && win.term;
   if (!term) return;
+  if (fontLoaded && term.options.fontFamily !== FONT_FAMILY) term.options.fontFamily = FONT_FAMILY;
   if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize;
   // ttyd подгоняет число колонок и строк под окно по событию resize, tmux получает новый размер
   win.dispatchEvent(new Event("resize"));
@@ -182,16 +191,103 @@ function zoom(delta) {
 }
 
 // ttyd создаёт window.term после асинхронного запроса токена, то есть уже после load iframe,
-// а свои настройки (fontSize в их числе) выставляет при подключении сокета, до первого вывода.
-// Поэтому размер применяется в момент появления терминала и ещё раз после первой записи в него.
+// и в какой-то момент после подключения сокета выставляет свои fontSize и fontFamily.
+// Смена этих опций ловится в сервисе опций xterm и возвращается к выбранным здесь.
+// xterm меряет ширину символа при смене fontFamily, поэтому шрифт ставится после загрузки файлов.
 function hookTerm(term) {
-  const sub = term.onWriteParsed(() => { sub.dispose(); applyFont(); });
   applyFont();
+  const options = term._core && term._core.optionsService;
+  if (options && options.onOptionChange) {
+    options.onOptionChange((key) => {
+      if (key === "fontSize" || key === "fontFamily") queueMicrotask(applyFont);
+    });
+  } else {
+    const sub = term.onWriteParsed(() => { sub.dispose(); applyFont(); });
+  }
+  fontReady.then(() => { fontLoaded = true; applyFont(); });
+}
+
+// --- прокрутка истории tmux свайпом и колесом ---
+// Внутри tmux у xterm нет своей истории, и свайп превращался бы в стрелки; вместо этого панель листает copy-mode tmux.
+let scrollPending = 0, scrollInflight = false;
+
+async function flushScroll() {
+  if (scrollInflight || !current) return;
+  const lines = Math.trunc(scrollPending);
+  if (!lines) return;
+  scrollPending -= lines;
+  scrollInflight = true;
+  try { await api("POST", `api/sessions/${encodeURIComponent(current)}/scroll`, { lines }); } catch {}
+  scrollInflight = false;
+  flushScroll();
+}
+
+function queueScroll(lines) {
+  scrollPending += lines;
+  flushScroll();
+}
+
+function hookScroll(win) {
+  const doc = win.document;
+  const lineHeight = () => (win.term ? win.innerHeight / win.term.rows : 16);
+  let lastY = 0, startY = 0, moved = false, samples = [], momentum = 0;
+  const opts = { capture: true, passive: false };
+
+  doc.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    cancelAnimationFrame(momentum);
+    startY = lastY = e.touches[0].clientY;
+    moved = false;
+    samples = [];
+  }, opts);
+
+  doc.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const y = e.touches[0].clientY;
+    if (!moved && Math.abs(y - startY) < 8) return;
+    moved = true;
+    const dy = y - lastY;
+    lastY = y;
+    samples.push([e.timeStamp, dy]);
+    if (samples.length > 5) samples.shift();
+    queueScroll(dy / lineHeight());
+  }, opts);
+
+  doc.addEventListener("touchend", (e) => {
+    if (!moved) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // инерция: скорость последних движений пальца затухает по кадрам
+    const span = samples.length > 1 ? samples[samples.length - 1][0] - samples[0][0] : 0;
+    let v = span > 0 ? samples.reduce((s, [, dy]) => s + dy, 0) / span * 16 / lineHeight() : 0;
+    const step = () => {
+      if (Math.abs(v) < 0.05) return;
+      queueScroll(v);
+      v *= 0.94;
+      momentum = requestAnimationFrame(step);
+    };
+    momentum = requestAnimationFrame(step);
+  }, opts);
+
+  doc.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cancelAnimationFrame(momentum);
+    const lines = e.deltaMode === 1 ? e.deltaY : e.deltaY / lineHeight();
+    queueScroll(-lines);
+  }, opts);
 }
 
 $("frame").addEventListener("load", () => {
   const win = $("frame").contentWindow;
   if (!win || !win.location.pathname.includes("/tty/")) return;
+  const style = win.document.createElement("style");
+  style.textContent = FONT_FACES;
+  win.document.head.appendChild(style);
+  fontReady = Promise.all([`400 ${FONT_DEFAULT}px "MesloLGS NF"`, `700 ${FONT_DEFAULT}px "MesloLGS NF"`].map((f) => win.document.fonts.load(f))).catch(() => {});
+  hookScroll(win);
   if (win.term) return hookTerm(win.term);
   let value;
   Object.defineProperty(win, "term", {

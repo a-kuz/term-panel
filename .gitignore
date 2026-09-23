@@ -7,3 +7,4 @@ test/shots/
 .scratch.log
 jar
 .scratch/
+.DS_Store
