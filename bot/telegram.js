@@ -1,4 +1,5 @@
-import { TOKEN, CHAT_ID, sleep } from "./config.js";
+import { TOKEN, sleep } from "./config.js";
+import { makeKey, parseKey } from "./state.js";
 
 export async function api(method, params = {}, attempt = 0) {
   let res;
@@ -26,10 +27,15 @@ export async function api(method, params = {}, attempt = 0) {
 
 export const stripHtml = (html) => html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
+// chat_id и message_thread_id темы.
+export function where(key) {
+  const { chat, thread } = parseKey(key);
+  return thread ? { chat_id: chat, message_thread_id: thread } : { chat_id: chat };
+}
+
 // Отправка в тему: HTML, при ошибке разметки — тем же текстом без неё.
-export async function sendHtml(thread, html, extra = {}) {
-  const params = { chat_id: CHAT_ID, text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...extra };
-  if (thread) params.message_thread_id = Number(thread);
+export async function sendHtml(key, html, extra = {}) {
+  const params = { ...where(key), text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...extra };
   try {
     return await api("sendMessage", params);
   } catch (e) {
@@ -40,9 +46,10 @@ export async function sendHtml(thread, html, extra = {}) {
   }
 }
 
-export const say = (thread, html, extra) => sendHtml(thread, html, extra).catch((e) => console.error(`[send] ${e.message}`));
+export const say = (key, html, extra) => sendHtml(key, html, extra).catch((e) => console.error(`[send] ${e.message}`));
 
-export const typing = (thread) =>
-  api("sendChatAction", { chat_id: CHAT_ID, message_thread_id: Number(thread), action: "typing" }).catch(() => {});
+export const typing = (key) => api("sendChatAction", { ...where(key), action: "typing" }).catch(() => {});
 
-export const threadOf = (message) => (message.is_topic_message ? String(message.message_thread_id) : null);
+// В группе message_thread_id бывает и у ответа в General, тема — только при is_topic_message.
+export const keyOf = (message) =>
+  makeKey(message.chat.id, message.is_topic_message || message.chat.type === "private" ? message.message_thread_id : 0);

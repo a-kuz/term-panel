@@ -1,9 +1,9 @@
-// Входящие сообщения и нажатия кнопок.
+// Входящие сообщения и нажатия кнопок. Работает в группе CHAT_ID и в личке разрешённых пользователей.
 import fs from "node:fs";
 import path from "node:path";
 import { TOKEN, CHAT_ID, ALLOWED, UPLOADS_DIR, esc, sleep } from "./config.js";
-import { state, topic, saveState } from "./state.js";
-import { api, say, threadOf } from "./telegram.js";
+import { state, topic, saveState, isGeneral } from "./state.js";
+import { api, say, keyOf } from "./telegram.js";
 import { sendKeys } from "./tmux.js";
 import { queueInput } from "./sessions.js";
 import { refreshScreen } from "./screen.js";
@@ -12,13 +12,15 @@ import { createTopic, resumeInto, attachInto } from "./topics.js";
 import { onDirButton } from "./pickers.js";
 import { onCommand } from "./commands.js";
 
-async function downloadAttachment(folder, msg) {
+const allowedChat = (chat, userId) => ALLOWED.has(userId) && (chat.id === CHAT_ID || (chat.type === "private" && chat.id === userId));
+
+async function downloadAttachment(key, msg) {
   const doc = msg.document || msg.video || msg.audio || msg.voice || msg.animation || (msg.photo && msg.photo[msg.photo.length - 1]);
   if (!doc) return null;
   const file = await api("getFile", { file_id: doc.file_id });
   const res = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`);
   if (!res.ok) throw new Error(`download ${res.status}`);
-  const dir = path.join(UPLOADS_DIR, folder);
+  const dir = path.join(UPLOADS_DIR, key);
   fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, `${Date.now()}-${(doc.file_name || path.basename(file.file_path)).replace(/[/\\]/g, "_")}`);
   fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
@@ -26,34 +28,28 @@ async function downloadAttachment(folder, msg) {
 }
 
 async function onMessage(msg) {
-  if (msg.chat.id !== CHAT_ID) {
-    if (msg.chat.type === "private" && ALLOWED.has(msg.from?.id)) {
-      await api("sendMessage", { chat_id: msg.chat.id, text: "Я работаю в группе «Claude Laptop»: там каждая тема — отдельная сессия." });
-    }
-    return;
-  }
-  if (!ALLOWED.has(msg.from?.id)) return;
-  let thread = threadOf(msg);
+  if (!allowedChat(msg.chat, msg.from?.id)) return;
+  let key = keyOf(msg);
   const text = msg.text ?? msg.caption ?? "";
 
   const cmd = msg.text?.match(/^\/([A-Za-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
-  if (cmd) return onCommand(thread, cmd[1].toLowerCase(), (cmd[2] || "").trim());
+  if (cmd) return onCommand(key, cmd[1].toLowerCase(), (cmd[2] || "").trim());
 
   let attachment = null;
-  try { attachment = await downloadAttachment(thread ?? "general", msg); }
-  catch (e) { return say(thread, `⚠️ Не скачал файл: ${esc(e.message)}`); }
+  try { attachment = await downloadAttachment(key, msg); }
+  catch (e) { return say(key, `⚠️ Не скачал файл: ${esc(e.message)}`); }
   if (!text && !attachment) return;
 
-  // Сообщение в General — новая тема с claude в папке по умолчанию.
-  if (!thread) {
-    thread = await createTopic(text || "файл");
-    topic(thread);
+  // Сообщение вне темы — новая тема с claude в папке по умолчанию.
+  if (isGeneral(key)) {
+    key = await createTopic(key, text || "файл");
+    topic(key);
   }
-  queueInput(thread, attachment ? `${text}\n\n${attachment}`.trim() : text);
+  queueInput(key, attachment ? `${text}\n\n${attachment}`.trim() : text);
 }
 
 async function onCallback(q) {
-  if (!ALLOWED.has(q.from.id)) return api("answerCallbackQuery", { callback_query_id: q.id });
+  if (!q.message || !allowedChat(q.message.chat, q.from.id)) return api("answerCallbackQuery", { callback_query_id: q.id });
   const [kind, a, b] = q.data.split(":");
   const answer = (text) => api("answerCallbackQuery", { callback_query_id: q.id, text }).catch(() => {});
   try {
@@ -71,12 +67,12 @@ async function onCallback(q) {
         return answer((await onDirButton(q.message, a, kind === "dp")) ?? undefined);
       case "a":
         await answer("Подключаю");
-        return attachInto(threadOf(q.message), a);
+        return attachInto(keyOf(q.message), a);
       case "r": {
         const meta = findSession(a);
         if (!meta) return answer("Разговор не найден");
         await answer("Запускаю");
-        return resumeInto(threadOf(q.message), meta);
+        return resumeInto(keyOf(q.message), meta);
       }
       default:
         return answer();
@@ -105,7 +101,7 @@ export async function pollUpdates() {
       } catch (e) {
         console.error(`[update] ${e.stack}`);
         const m = u.message || u.callback_query?.message;
-        if (m) say(threadOf(m), `⚠️ ${esc(e.message)}`);
+        if (m) say(keyOf(m), `⚠️ ${esc(e.message)}`);
       }
     }
   }

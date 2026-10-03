@@ -1,10 +1,10 @@
 // События хуков cc-plugin: строки «<тема>\t<JSON>» в run/hooks.log.
 import fs from "node:fs";
-import { EVENTS_PATH, esc, shortHome, terminalButton } from "./config.js";
-import { state, topic, rt, saveState, sessionName } from "./state.js";
+import { EVENTS_PATH, CHAT_ID, esc, shortHome, terminalButton } from "./config.js";
+import { state, topic, rt, saveState, sessionName, makeKey, isPrivate } from "./state.js";
 import { say, typing } from "./telegram.js";
 import { deliverInput } from "./sessions.js";
-import { readTranscript, flushOutbox } from "./transcript.js";
+import { readTranscript, flushOutput, startTurn, endTurn } from "./output.js";
 import { sendScreen } from "./screen.js";
 
 let eventsPos = 0;
@@ -30,15 +30,17 @@ export function readEvents() {
   for (const line of lines) {
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
-    try { onEvent(line.slice(0, tab), JSON.parse(line.slice(tab + 1))); }
+    // Сессии, запущенные до перехода на ключи «<chat>_<thread>», присылают номер темы группы.
+    const raw = line.slice(0, tab);
+    try { onEvent(/^\d+$/.test(raw) ? makeKey(CHAT_ID, raw) : raw, JSON.parse(line.slice(tab + 1))); }
     catch (e) { console.error(`[event] ${e.message}`); }
   }
 }
 
-function onEvent(thread, ev) {
-  if (!state.topics[thread]) return;
-  const t = topic(thread);
-  const r = rt(thread);
+function onEvent(key, ev) {
+  if (!state.topics[key]) return;
+  const t = topic(key);
+  const r = rt(key);
   if (ev.transcript_path && ev.transcript_path !== t.transcript) {
     t.transcript = ev.transcript_path;
     t.pos = fs.existsSync(t.transcript) ? fs.statSync(t.transcript).size : 0;
@@ -49,26 +51,27 @@ function onEvent(thread, ev) {
     case "SessionStart": {
       clearTimeout(r.readyWaiter);
       if (!r.ready) {
-        say(thread, `✅ claude готов · <code>${esc(shortHome(ev.cwd || t.cwd))}</code> · <code>${esc(ev.session_id || "")}</code>`,
-          terminalButton(sessionName(thread)));
+        say(key, `✅ claude готов · <code>${esc(shortHome(ev.cwd || t.cwd))}</code> · <code>${esc(ev.session_id || "")}</code>`,
+          terminalButton(sessionName(key)));
       }
       r.ready = true;
       const pending = r.pending.splice(0);
-      if (pending.length) setTimeout(() => deliverInput(thread, pending.join("\n")), 800);
+      if (pending.length) setTimeout(() => deliverInput(key, pending.join("\n")), 800);
       break;
     }
     case "UserPromptSubmit":
-      r.busySince = Date.now();
-      typing(thread);
+      startTurn(key);
+      if (!isPrivate(key)) typing(key);
       break;
     case "Stop":
-      r.busySince = 0;
-      readTranscript(thread);
+      readTranscript(key);
+      endTurn(key);
+      flushOutput(key, { final: true });
       break;
     case "Notification":
       if (ev.notification_type === "idle_prompt") break;
-      readTranscript(thread);
-      setTimeout(() => flushOutbox(thread).then(() => sendScreen(thread, ev.message || "Claude ждёт ответа")), 400);
+      readTranscript(key);
+      setTimeout(() => flushOutput(key, { final: true }).then(() => sendScreen(key, ev.message || "Claude ждёт ответа")), 400);
       break;
   }
 }

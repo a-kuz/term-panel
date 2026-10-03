@@ -24,7 +24,7 @@ export function liveClaudes() {
   for (const f of fs.readdirSync(REGISTRY_DIR)) {
     const m = f.match(/^(\d+)\.json$/);
     const s = m && readRegistry(m[1]);
-    if (!s || bound.has(s.tmuxSession) || /^cc-\d+$/.test(s.tmuxSession)) continue;
+    if (!s || bound.has(s.tmuxSession) || s.tmuxSession.startsWith("cc-")) continue;
     const meta = findSession(s.sessionId);
     out.push({ ...s, title: meta?.title || s.name || path.basename(s.cwd) });
   }
