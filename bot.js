@@ -94,7 +94,8 @@ function topic(thread) {
   return state.topics[thread];
 }
 
-const sessionName = (thread) => `cc-${thread}`;
+const sessionName = (thread) => state.topics[thread]?.tmux || `cc-${thread}`;
+const paneTarget = (thread) => state.topics[thread]?.pane || `=${sessionName(thread)}:`;
 
 // --- Telegram API ---
 
@@ -233,8 +234,8 @@ async function hasSession(name) {
   try { await tmux(["has-session", "-t", `=${name}`]); return true; } catch { return false; }
 }
 
-async function capture(name, lines = 40) {
-  const text = await tmux(["capture-pane", "-p", "-J", "-t", `=${name}:`]);
+async function capture(target, lines = 40) {
+  const text = await tmux(["capture-pane", "-p", "-J", "-t", target]);
   const all = text.replace(/\s+$/, "").split("\n").map((l) => l.replace(/\s+$/, ""));
   return all.slice(-lines).join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "");
 }
@@ -245,7 +246,7 @@ async function leaveCopyMode(target) {
 }
 
 async function typeText(thread, text) {
-  const target = `=${sessionName(thread)}:`;
+  const target = paneTarget(thread);
   await leaveCopyMode(target);
   const buf = `tg-${thread}-${Date.now()}`;
   await tmux(["load-buffer", "-b", buf, "-"], text);
@@ -255,7 +256,7 @@ async function typeText(thread, text) {
 }
 
 async function sendKeys(thread, keys) {
-  const target = `=${sessionName(thread)}:`;
+  const target = paneTarget(thread);
   await tmux(["send-keys", "-t", target, ...keys]);
 }
 
@@ -269,6 +270,12 @@ async function stopSession(thread) {
   saveState();
   const r = rt(thread);
   r.busySince = 0;
+  // Подключённую через /attach сессию бот не создавал и не убивает, только отвязывает.
+  if (t.attached) {
+    for (const k of ["attached", "tmux", "pane", "pid"]) delete t[k];
+    saveState();
+    return;
+  }
   if (await hasSession(sessionName(thread))) await tmux(["kill-session", "-t", `=${sessionName(thread)}`]);
 }
 
@@ -355,14 +362,14 @@ function screenHtml(screen, title) {
 async function sendScreen(thread, title) {
   const name = sessionName(thread);
   if (!(await hasSession(name))) return say(thread, "Сессии нет. Напиши что-нибудь или /open, чтобы запустить claude.");
-  const screen = await capture(name);
+  const screen = await capture(paneTarget(thread));
   return say(thread, screenHtml(screen, title), { reply_markup: screenKeyboard(thread, screen) });
 }
 
 async function refreshScreen(thread, message) {
   const name = sessionName(thread);
   if (!(await hasSession(name))) return;
-  const screen = await capture(name);
+  const screen = await capture(paneTarget(thread));
   await api("editMessageText", {
     chat_id: CHAT_ID, message_id: message.message_id, text: screenHtml(screen), parse_mode: "HTML",
     reply_markup: screenKeyboard(thread, screen),
@@ -659,6 +666,64 @@ async function openTopic(name, cwd, fromThread) {
   return null;
 }
 
+// --- /attach: живые claude в tmux из реестра ~/.claude/sessions/<pid>.json ---
+
+const REGISTRY_DIR = path.join(os.homedir(), ".claude", "sessions");
+
+function readRegistry(pid) {
+  let s;
+  try { s = JSON.parse(fs.readFileSync(path.join(REGISTRY_DIR, `${pid}.json`), "utf8")); } catch { return null; }
+  try { process.kill(s.pid, 0); } catch { return null; }
+  if (!s.tmux || !s.sessionId) return null;
+  const [tmuxSession, rest = ""] = s.tmux.split(":");
+  return { ...s, tmuxSession, pane: rest.split(".")[1] || null };
+}
+
+function liveClaudes() {
+  const bound = new Set(Object.values(state.topics).filter((t) => t.running).map((t) => t.tmux));
+  const out = [];
+  for (const f of fs.readdirSync(REGISTRY_DIR)) {
+    const m = f.match(/^(\d+)\.json$/);
+    const s = m && readRegistry(m[1]);
+    if (!s || bound.has(s.tmuxSession) || /^cc-\d+$/.test(s.tmuxSession)) continue;
+    const meta = findSession(s.sessionId);
+    out.push({ ...s, title: meta?.title || s.name || path.basename(s.cwd) });
+  }
+  return out;
+}
+
+async function sendAttachList(thread) {
+  const list = liveClaudes();
+  if (!list.length) return say(thread, "Живых claude в tmux, кроме сессий бота, нет.");
+  const rows = list.map((s) => [{
+    text: `${s.title.replace(/\s+/g, " ").slice(0, 36)} · ${s.tmuxSession} · ${s.status || "?"}`,
+    callback_data: `a:${s.pid}`,
+  }]);
+  return say(thread, thread ? "Подключить к этой теме:" : "Подключить в новой теме:", { reply_markup: { inline_keyboard: rows } });
+}
+
+async function attachInto(thread, pid) {
+  const s = readRegistry(pid);
+  if (!s) throw new Error("эта сессия уже завершилась");
+  const meta = findSession(s.sessionId);
+  const title = meta?.title || s.name || path.basename(s.cwd);
+  if (!thread) {
+    const created = await api("createForumTopic", { chat_id: CHAT_ID, name: title.slice(0, 120) });
+    thread = String(created.message_thread_id);
+  }
+  const t = topic(thread);
+  if (t.running) await stopSession(thread);
+  Object.assign(t, {
+    attached: true, tmux: s.tmuxSession, pane: s.pane, pid: s.pid, cwd: s.cwd, running: true,
+    claudeSession: s.sessionId, transcript: meta?.file ?? null, pos: meta ? fs.statSync(meta.file).size : 0,
+  });
+  saveState();
+  rt(thread).ready = true;
+  const link = panelLink(s.tmuxSession);
+  await say(thread, `🔗 Подключено к tmux <code>${esc(s.tmuxSession)}</code>: «${esc(title.slice(0, 200))}» в <code>${esc(shortHome(s.cwd))}</code>. Сообщения отсюда уходят в эту сессию, /stop отвяжет тему, не останавливая claude.`,
+    link ? { reply_markup: { inline_keyboard: [[{ text: "🖥 Терминал", url: link }]] } } : {});
+}
+
 async function resumeInto(thread, meta) {
   if (!thread) {
     const created = await api("createForumTopic", { chat_id: CHAT_ID, name: meta.title.slice(0, 120) });
@@ -678,6 +743,7 @@ const HELP = `<b>Claude Code через Telegram</b>
 Каждая тема — отдельный claude в tmux. Текст в теме уходит в claude, ответы приходят сюда.
 
 /new — новая тема: папка из ~/ws кнопками, или <code>/new имя [папка]</code>
+/attach — подключить уже запущенный claude из tmux
 /resume — продолжить прошлый разговор (в теме — по её папке, <code>/resume all</code> — все)
 /open [папка] — запустить claude в этой теме
 /cd [папка] — сменить папку темы, без аргумента — выбор кнопками (claude перезапустится)
@@ -693,6 +759,7 @@ const HELP = `<b>Claude Code через Telegram</b>
 const BOT_COMMANDS = [
   ["new", "Новая тема с claude, выбор папки"],
   ["resume", "Продолжить прошлый разговор"],
+  ["attach", "Подключить запущенный claude из tmux"],
   ["open", "Запустить claude в этой теме"],
   ["cd", "Сменить папку темы"],
   ["launch", "Команда запуска: claude, ki…"],
@@ -770,10 +837,15 @@ async function onCommand(thread, cmd, args, msg) {
       return say(thread, `Запуск: <code>${esc(args)}</code>. Применится при следующем старте (/restart).`);
     }
 
-    case "stop":
+    case "stop": {
       if (!needThread(thread)) return;
+      const wasAttached = t.attached;
       await stopSession(thread);
-      return say(thread, "⏹ claude остановлен");
+      return say(thread, wasAttached ? "🔌 Тема отвязана, claude в tmux продолжает работать" : "⏹ claude остановлен");
+    }
+
+    case "attach":
+      return sendAttachList(thread);
 
     case "restart":
       if (!needThread(thread)) return;
@@ -823,7 +895,7 @@ async function onCommand(thread, cmd, args, msg) {
       return say(thread, [
         `Папка: <code>${esc(shortHome(t.cwd))}</code>`,
         `Запуск: <code>${esc(t.launch)}</code>`,
-        `tmux: <code>${sessionName(thread)}</code> ${alive ? "работает" : "нет"}`,
+        `tmux: <code>${esc(sessionName(thread))}</code> ${alive ? "работает" : "нет"}${t.attached ? " (подключена через /attach)" : ""}`,
         `Разговор: <code>${esc(t.claudeSession || "—")}</code>`,
         `Сейчас: ${rt(thread).busySince ? "отвечает" : "ждёт"}`,
       ].join("\n"));
@@ -905,6 +977,11 @@ async function onCallback(q) {
       const err = await onDirPicked(q, kind === "dp" ? `page:${a}` : a);
       return answer(err || undefined);
     }
+    if (kind === "a") {
+      await answer("Подключаю");
+      const thread = q.message.is_topic_message ? String(q.message.message_thread_id) : null;
+      return attachInto(thread, a);
+    }
     if (kind === "r") {
       const meta = findSession(a);
       if (!meta) return answer("Разговор не найден");
@@ -957,6 +1034,26 @@ async function watchSessions() {
   for (const [thread, t] of Object.entries(state.topics)) {
     if (!t.running) continue;
     const r = rt(thread);
+    // У подключённой сессии нет хуков бота: статус и смену разговора (/clear) берём из реестра claude.
+    if (t.attached) {
+      const s = readRegistry(t.pid);
+      if (s) {
+        if (s.sessionId !== t.claudeSession) {
+          const meta = findSession(s.sessionId);
+          Object.assign(t, { claudeSession: s.sessionId, transcript: meta?.file ?? null, pos: meta ? fs.statSync(meta.file).size : 0 });
+          saveState();
+        }
+        if (s.status === "busy") api("sendChatAction", { chat_id: CHAT_ID, message_thread_id: Number(thread), action: "typing" }).catch(() => {});
+        continue;
+      }
+      // Реестр мог читаться в момент перезаписи: отвязываем, только если процесса нет.
+      try { process.kill(t.pid, 0); continue; } catch {}
+      readTranscript(thread);
+      await flushOutbox(thread);
+      await stopSession(thread);
+      say(thread, "⏹ Подключённый claude завершился. Напиши что-нибудь — продолжу этот разговор в новой сессии.");
+      continue;
+    }
     if (await hasSession(sessionName(thread))) {
       if (r.busySince && Date.now() - r.busySince < 30 * 60_000) {
         api("sendChatAction", { chat_id: CHAT_ID, message_thread_id: Number(thread), action: "typing" }).catch(() => {});
