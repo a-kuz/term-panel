@@ -572,6 +572,93 @@ function ago(ms) {
   return `${Math.round(m / 1440)} дн`;
 }
 
+// --- выбор папки из WS_DIR: сверху те, где недавно работал claude ---
+
+const WS_DIR = expandHome(ENV.WS_DIR || "~/ws");
+const PICKER_PAGE = 12;
+const pickers = new Map(); // message_id → { mode, thread, dirs }
+
+function recentWsDirs() {
+  const dirs = [];
+  for (const name of fs.readdirSync(WS_DIR)) {
+    if (name.startsWith(".")) continue;
+    const full = path.join(WS_DIR, name);
+    let st;
+    try { st = fs.statSync(full); } catch { continue; }
+    if (st.isDirectory()) dirs.push({ name, full, enc: full.replace(/[^A-Za-z0-9]/g, "-"), last: st.mtimeMs });
+  }
+  // Папка проекта Claude — путь с заменой не-латиницы на «-»; подпапки и соседи с общим префиксом
+  // достаются самой длинной подходящей папке из WS_DIR.
+  const byLength = [...dirs].sort((a, b) => b.enc.length - a.enc.length);
+  for (const proj of fs.readdirSync(PROJECTS_DIR)) {
+    const d = byLength.find((x) => proj === x.enc || proj.startsWith(x.enc + "-"));
+    if (!d) continue;
+    let files;
+    try { files = fs.readdirSync(path.join(PROJECTS_DIR, proj)); } catch { continue; }
+    for (const f of files) {
+      if (!f.endsWith(".jsonl")) continue;
+      try { d.last = Math.max(d.last, fs.statSync(path.join(PROJECTS_DIR, proj, f)).mtimeMs); } catch {}
+    }
+  }
+  return dirs.sort((a, b) => b.last - a.last);
+}
+
+function pickerMarkup(p, page) {
+  const slice = p.dirs.slice(page * PICKER_PAGE, (page + 1) * PICKER_PAGE);
+  const rows = [];
+  for (let i = 0; i < slice.length; i += 2) {
+    rows.push(slice.slice(i, i + 2).map((d, j) => ({
+      text: d.name.length > 24 ? d.name.slice(0, 23) + "…" : d.name,
+      callback_data: `d:${page * PICKER_PAGE + i + j}`,
+    })));
+  }
+  const nav = [];
+  if (page > 0) nav.push({ text: "«", callback_data: `dp:${page - 1}` });
+  nav.push({ text: "🏠 ~", callback_data: "d:home" });
+  if ((page + 1) * PICKER_PAGE < p.dirs.length) nav.push({ text: "»", callback_data: `dp:${page + 1}` });
+  rows.push(nav);
+  return { inline_keyboard: rows };
+}
+
+async function sendDirPicker(thread, mode) {
+  const p = { mode, thread, dirs: recentWsDirs() };
+  const title = mode === "new" ? "Папка для новой темы:" : `Сейчас <code>${esc(shortHome(topic(thread).cwd))}</code>. Новая папка:`;
+  const m = await sendHtml(thread, title, { reply_markup: pickerMarkup(p, 0) });
+  pickers.set(m.message_id, p);
+}
+
+async function onDirPicked(q, value) {
+  const p = pickers.get(q.message.message_id);
+  if (!p) return "Список устарел, вызови команду ещё раз";
+  if (value.startsWith("page:")) {
+    await api("editMessageReplyMarkup", { chat_id: CHAT_ID, message_id: q.message.message_id, reply_markup: pickerMarkup(p, Number(value.slice(5))) });
+    return null;
+  }
+  const dir = value === "home" ? { name: "~", full: os.homedir() } : p.dirs[Number(value)];
+  if (!dir) return "Нет такой папки";
+  pickers.delete(q.message.message_id);
+  await api("editMessageText", { chat_id: CHAT_ID, message_id: q.message.message_id, text: `📂 <code>${esc(shortHome(dir.full))}</code>`, parse_mode: "HTML" }).catch(() => {});
+  if (p.mode === "new") return openTopic(dir.name === "~" ? "home" : dir.name, dir.full, p.thread);
+  const t = topic(p.thread);
+  t.cwd = dir.full;
+  t.claudeSession = null;
+  t.transcript = null;
+  saveState();
+  await startSession(p.thread);
+  await say(p.thread, `📂 <code>${esc(shortHome(dir.full))}</code>, claude перезапущен`);
+  return null;
+}
+
+async function openTopic(name, cwd, fromThread) {
+  const created = await api("createForumTopic", { chat_id: CHAT_ID, name: name.slice(0, 120) });
+  const nt = String(created.message_thread_id);
+  Object.assign(topic(nt), { cwd, launch: fromThread ? topic(fromThread).launch : DEFAULT_LAUNCH });
+  saveState();
+  await startSession(nt);
+  await say(nt, `▶️ Запускаю claude в <code>${esc(shortHome(cwd))}</code>`);
+  return null;
+}
+
 async function resumeInto(thread, meta) {
   if (!thread) {
     const created = await api("createForumTopic", { chat_id: CHAT_ID, name: meta.title.slice(0, 120) });
@@ -590,10 +677,10 @@ async function resumeInto(thread, meta) {
 const HELP = `<b>Claude Code через Telegram</b>
 Каждая тема — отдельный claude в tmux. Текст в теме уходит в claude, ответы приходят сюда.
 
-/new имя [папка] — новая тема и claude в ней
+/new — новая тема: папка из ~/ws кнопками, или <code>/new имя [папка]</code>
 /resume — продолжить прошлый разговор (в теме — по её папке, <code>/resume all</code> — все)
 /open [папка] — запустить claude в этой теме
-/cd папка — сменить папку темы (claude перезапустится)
+/cd [папка] — сменить папку темы, без аргумента — выбор кнопками (claude перезапустится)
 /launch команда — чем запускать (claude, ki, claude --model opus)
 /stop · /restart — остановить · перезапустить с тем же разговором
 /screen — экран терминала с кнопками
@@ -604,7 +691,7 @@ const HELP = `<b>Claude Code через Telegram</b>
 Прочие /команды (/clear, /compact, /model, /effort, /context, /cost…) уходят в claude как есть.`;
 
 const BOT_COMMANDS = [
-  ["new", "Новая тема с claude: /new имя [папка]"],
+  ["new", "Новая тема с claude, выбор папки"],
   ["resume", "Продолжить прошлый разговор"],
   ["open", "Запустить claude в этой теме"],
   ["cd", "Сменить папку темы"],
@@ -641,17 +728,14 @@ async function onCommand(thread, cmd, args, msg) {
       return say(thread, HELP);
 
     case "new": {
+      if (!args) return sendDirPicker(thread, "new");
       let [name, ...rest] = args.split(/\s+/).filter(Boolean);
       let dir = rest.join(" ");
-      if (name && !dir && /^[~/]/.test(name)) { dir = name; name = path.basename(expandHome(dir)); }
+      if (!dir && /^[~/]/.test(name)) { dir = name; name = path.basename(expandHome(dir)); }
+      else if (!dir && fs.existsSync(path.join(WS_DIR, name))) dir = path.join(WS_DIR, name);
       const cwd = expandHome(dir || (t?.cwd ?? DEFAULT_CWD));
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return say(thread, `⚠️ Папки <code>${esc(cwd)}</code> нет`);
-      const created = await api("createForumTopic", { chat_id: CHAT_ID, name: (name || path.basename(cwd)).slice(0, 120) });
-      const nt = String(created.message_thread_id);
-      Object.assign(topic(nt), { cwd, launch: t?.launch ?? DEFAULT_LAUNCH });
-      saveState();
-      await startSession(nt);
-      return say(nt, `▶️ Запускаю claude в <code>${esc(shortHome(cwd))}</code>`);
+      return openTopic(name, cwd, thread);
     }
 
     case "open": {
@@ -667,7 +751,7 @@ async function onCommand(thread, cmd, args, msg) {
 
     case "cd": {
       if (!needThread(thread)) return;
-      if (!args) return say(thread, `Папка: <code>${esc(shortHome(t.cwd))}</code>`);
+      if (!args) return sendDirPicker(thread, "cd");
       const cwd = path.resolve(t.cwd, expandHome(args));
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return say(thread, `⚠️ Папки <code>${esc(cwd)}</code> нет`);
       t.cwd = cwd;
@@ -816,6 +900,10 @@ async function onCallback(q) {
     if (kind === "s") {
       await answer();
       return refreshScreen(a, q.message);
+    }
+    if (kind === "d" || kind === "dp") {
+      const err = await onDirPicked(q, kind === "dp" ? `page:${a}` : a);
+      return answer(err || undefined);
     }
     if (kind === "r") {
       const meta = findSession(a);
