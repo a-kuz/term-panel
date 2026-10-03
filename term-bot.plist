@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>online.a-kuz.term-bot</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/alexsandrkuznetsov/.nvm/versions/node/v24.13.0/bin/node</string>
+    <string>/Users/alexsandrkuznetsov/ws/term-panel/bot.js</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/alexsandrkuznetsov/ws/term-panel</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>/Users/alexsandrkuznetsov</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+    <key>SHELL</key><string>/bin/zsh</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>StandardOutPath</key><string>/Users/alexsandrkuznetsov/ws/term-panel/bot.log</string>
+  <key>StandardErrorPath</key><string>/Users/alexsandrkuznetsov/ws/term-panel/bot.log</string>
+</dict>
+</plist>

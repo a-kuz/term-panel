@@ -8,3 +8,5 @@ test/shots/
 jar
 .scratch/
 .DS_Store
+bot.env
+bot.log
