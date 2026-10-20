@@ -10,3 +10,4 @@ jar
 .DS_Store
 bot.env
 bot.log
+node_modules/

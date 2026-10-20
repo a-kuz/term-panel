@@ -2,5 +2,15 @@
   "name": "term-panel",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.js" }
+  "scripts": {
+    "panel": "node src/panel.ts",
+    "bot": "node src/bot.ts",
+    "typecheck": "tsc -p .",
+    "test": "node --test test/*.test.ts",
+    "e2e": "node test/e2e.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2"
+  }
 }

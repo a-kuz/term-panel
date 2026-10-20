@@ -1,0 +1,45 @@
+// События ядра для каналов (Telegram, веб-чат). Канал подписывается и сам решает, как их показать.
+import { errorMessage } from "../util.ts";
+import type { Question } from "./questions.ts";
+
+export type Block =
+  | { kind: "text"; markdown: string }
+  | { kind: "tool"; name: string; summary: string };
+
+export type CoreEvent =
+  // claude запустился и принимает ввод.
+  | { type: "ready"; id: string; cwd: string; sessionId: string }
+  // claude не запустился за 8 секунд: скорее всего, ждёт ответа на экране.
+  | { type: "not-started"; id: string }
+  // Ввод пришёл, когда claude не работал, и ядро запустило его само.
+  | { type: "autostart"; id: string; cwd: string }
+  | { type: "turn-start"; id: string }
+  // Очередной блок ответа из транскрипта: текст целиком или вызов инструмента.
+  | { type: "block"; id: string; block: Block }
+  | { type: "turn-end"; id: string }
+  // claude ждёт решения пользователя: разрешение, выбор в меню.
+  | { type: "attention"; id: string; message: string | null }
+  // AskUserQuestion: claude ждёт ответа через answerQuestion.
+  | { type: "question"; id: string; requestId: string; questions: Question[] }
+  | { type: "question-closed"; id: string; requestId: string }
+  | { type: "exited"; id: string; attached: boolean }
+  | { type: "error"; id: string; message: string };
+
+type Listener = (event: CoreEvent) => void;
+
+const listeners = new Set<Listener>();
+
+export function subscribe(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function emit(event: CoreEvent): void {
+  for (const listener of listeners) {
+    try {
+      listener(event);
+    } catch (e) {
+      console.error(`[event ${event.type} ${event.id}] ${errorMessage(e)}`);
+    }
+  }
+}

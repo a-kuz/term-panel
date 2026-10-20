@@ -6,7 +6,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/Users/alexsandrkuznetsov/.nvm/versions/node/v24.13.0/bin/node</string>
-    <string>/Users/alexsandrkuznetsov/ws/term-panel/bot.js</string>
+    <string>/Users/alexsandrkuznetsov/ws/term-panel/src/bot.ts</string>
   </array>
   <key>WorkingDirectory</key><string>/Users/alexsandrkuznetsov/ws/term-panel</string>
   <key>EnvironmentVariables</key>

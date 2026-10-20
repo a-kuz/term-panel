@@ -1,14 +1,18 @@
 # term-panel
 
-`server.js` — веб-панель tmux-сессий (launchd `online.a-kuz.term-panel`, туннель `term-tunnel`).
-`bot.js` + `bot/` — Telegram-бот @akuz_claude_laptop_bot (launchd `online.a-kuz.term-bot`, плист — `term-bot.plist`, лог `bot.log`).
+TypeScript без сборки: node 24 (путь в plist) запускает `.ts` напрямую, поэтому только стираемый синтаксис (без enum и параметров-свойств) и импорты с `.ts`. Проверка — `npm run typecheck`, тесты — `npm test`.
+
+`src/panel.ts` + `src/panel/` — веб-панель tmux-сессий (launchd `online.a-kuz.term-panel`, туннель `term-tunnel`).
+`src/bot.ts` — бот @akuz_claude_laptop_bot (launchd `online.a-kuz.term-bot`, плист — `term-bot.plist`, лог `bot.log`). Плисты лежат в `~/Library/LaunchAgents`; после их правки нужен `launchctl bootout` + `bootstrap`, `kickstart` старый плист не перечитывает.
 
 ## Бот
 
+- `src/core/` — claude в tmux, хуки, транскрипт, вопросы; наружу отдаёт события (`core/events.ts`). Каналы (`src/telegram/`, будущий веб-чат) работают только через `core/index.ts`; id разговора — строка, формат задаёт канал (Telegram: `<chat>_<thread>`).
 - Настройки в `bot.env` (не в git); значения из файла перекрывают переменные окружения: в `~/.config/secrets.env` есть свой `BOT_TOKEN`.
-- Тема = ключ `<chat>_<thread>` в `run/bot-state.json`; tmux-сессия `cc-<thread>` для группы (видна в панели), `cc-u<chat>_<thread>` для лички.
+- Состояние — `run/bot-state.json`: `conversations` и `channels`. tmux-сессия разговора записана в нём (`cc-<thread>` для группы, видна в панели; `cc-u<chat>_<thread>` для лички).
 - claude запускается через `$SHELL -ilc` (функция `claude` из `.zshrc` подставляет `--settings`), хуки бота подключаются `--plugin-dir cc-plugin`, а не `--settings`.
-- Хуки пишут `<ключ>\t<JSON>` в `run/hooks.log`; ответы бот читает из jsonl-транскрипта, где текст появляется целыми блоками, токенов по ходу нет ни там, ни на экране TUI.
+- Хуки пишут `<id>\t<JSON>` в `run/hooks.log`; ответы бот читает из jsonl-транскрипта, где текст появляется целыми блоками, токенов по ходу нет ни там, ни на экране TUI.
+- AskUserQuestion: PreToolUse-хук `cc-plugin/ask.sh` ждёт файл `run/answers/<tool_use_id>.json` и выводит его (allow + `updatedInput.answers`); пустой файл — обычный диалог в терминале. После Esc хук убивается, а Stop не приходит.
 - `/attach` берёт живые сессии из `~/.claude/sessions/<pid>.json` (`sessionId`, `tmux`, `status: busy`).
 - `sendMessageDraft` и темы в личке работают только при включённом Threaded Mode в мини-приложении @BotFather.
 - Право `can_manage_topics` в группе MCP telegram-user выдать не умеет, выдавалось через Telethon `EditAdminRequest`.

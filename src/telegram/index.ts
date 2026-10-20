@@ -1,0 +1,113 @@
+// Канал Telegram: тема форум-группы или лички с ботом — отдельный разговор с claude.
+import { telegram } from "../config.ts";
+import * as core from "../core/index.ts";
+import { errorMessage, shortHome, sleep } from "../util.ts";
+import { api } from "./api.ts";
+import { BOT_COMMANDS } from "./commands.ts";
+import { code, esc } from "./html.ts";
+import { isPrivate, isTelegramId } from "./ids.ts";
+import { activeStreams, flush, onBlock, onTurnStart } from "./output.ts";
+import { questionClosed, showQuestion } from "./questions.ts";
+import { sendScreen } from "./screen.ts";
+import { say, terminalButton, typing } from "./send.ts";
+
+export { pollUpdates } from "./updates.ts";
+
+// Сообщения темы уходят по одному, в порядке событий.
+const chains = new Map<string, Promise<void>>();
+
+function serial(id: string, task: () => Promise<unknown>): void {
+  const next = (chains.get(id) ?? Promise.resolve())
+    .then(task)
+    .then(() => {}, (e) => console.error(`[telegram ${id}] ${errorMessage(e)}`));
+  chains.set(id, next);
+  next.finally(() => {
+    if (chains.get(id) === next) chains.delete(id);
+  });
+}
+
+const flushNow = (id: string) => serial(id, () => flush(id, !core.turnState(id).busy));
+
+function onEvent(e: core.CoreEvent): void {
+  if (!isTelegramId(e.id)) return;
+  const { id } = e;
+  switch (e.type) {
+    case "ready": {
+      const c = core.conversation(id);
+      serial(id, () => say(id, `✅ claude готов · ${code(shortHome(e.cwd))} · ${code(e.sessionId)}`, c ? terminalButton(core.sessionName(c)) : {}));
+      break;
+    }
+    case "not-started":
+      serial(id, () => sendScreen(id, "Claude ещё не запустился, на экране:"));
+      break;
+    case "autostart":
+      serial(id, () => say(id, `▶️ Запускаю claude в ${code(shortHome(e.cwd))}`));
+      break;
+    case "turn-start":
+      onTurnStart(id);
+      if (!isPrivate(id)) void typing(id);
+      flushNow(id);
+      break;
+    case "block":
+      onBlock(id, e.block);
+      flushNow(id);
+      break;
+    case "turn-end":
+      serial(id, () => flush(id, true));
+      break;
+    case "attention":
+      serial(id, async () => {
+        await sleep(400);
+        await flush(id, true);
+        await sendScreen(id, e.message || "Claude ждёт ответа");
+      });
+      break;
+    case "question":
+      serial(id, async () => {
+        await flush(id, true);
+        await showQuestion(id, e.requestId, e.questions);
+      });
+      break;
+    case "question-closed":
+      serial(id, () => questionClosed(e.requestId));
+      break;
+    case "exited":
+      serial(id, async () => {
+        await flush(id, true);
+        await say(id, e.attached
+          ? "⏹ Подключённый claude завершился. Напиши что-нибудь — продолжу этот разговор в новой сессии."
+          : "⏹ claude завершился. Напиши что-нибудь — продолжу этот разговор.");
+      });
+      break;
+    case "error":
+      serial(id, () => say(id, `⚠️ ${esc(e.message)}`));
+      break;
+  }
+}
+
+// Черновики обновляются и без новых блоков: в них строка статуса claude.
+function tickDrafts(): void {
+  for (const id of activeStreams()) if (!chains.has(id)) flushNow(id);
+}
+
+// В группе черновиков нет, ход виден по «печатает…»; Telegram гасит его через 5 секунд.
+function tickTyping(): void {
+  for (const [id, c] of Object.entries(core.conversations)) {
+    if (!c.running || !isTelegramId(id) || isPrivate(id)) continue;
+    const { busy, since } = core.turnState(id);
+    if (busy && Date.now() - since < 30 * 60_000) void typing(id);
+  }
+}
+
+export async function startTelegram(): Promise<void> {
+  if (!telegram.token || !telegram.chatId || !telegram.allowed.size) {
+    throw new Error("bot.env: нужны BOT_TOKEN, CHAT_ID, ALLOWED_USERS");
+  }
+  core.subscribe(onEvent);
+  setInterval(tickDrafts, 1000);
+  setInterval(tickTyping, 4500);
+  const commands = BOT_COMMANDS.map(([command, description]) => ({ command, description }));
+  for (const chat_id of [telegram.chatId, ...telegram.allowed]) {
+    await api("setMyCommands", { commands, scope: { type: "chat", chat_id } }).catch((e) => console.error(`[commands ${chat_id}] ${errorMessage(e)}`));
+  }
+}

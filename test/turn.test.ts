@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Block } from "../src/core/index.ts";
+import { addBlock, consume, finish, LIMIT, newTurn, pack } from "../src/telegram/turn.ts";
+
+const text = (markdown: string): Block => ({ kind: "text", markdown });
+const tool = (name: string, summary = ""): Block => ({ kind: "tool", name, summary });
+
+test("инструменты и текст идут в порядке появления", () => {
+  const turn = newTurn();
+  for (const b of [tool("Read", "a.ts"), text("первый"), tool("Bash", "ls"), tool("Edit", "b.ts"), text("второй")]) addBlock(turn, b, true);
+  finish(turn);
+  const [m] = pack(turn, { draft: false, open: false });
+  const order = ["Read", "первый", "Bash", "Edit", "второй"].map((s) => m.html.indexOf(s));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.equal(m.html.match(/<blockquote expandable>/g)?.length, 2);
+});
+
+test("черновик только дописывается: каждый кадр продолжает предыдущий", () => {
+  const turn = newTurn();
+  let prev = "";
+  for (const b of [tool("Read", "a"), tool("Grep", "x"), text("ответ"), tool("Bash", "ls"), text("ещё")]) {
+    addBlock(turn, b, true);
+    const frame = pack(turn, { draft: true, open: true }).at(-1)!.html;
+    // Открытая цитата инструментов растёт внутри себя: сравниваем без закрывающего тега.
+    assert.ok(frame.startsWith(prev.replace(/<\/blockquote>$/, "")), `${JSON.stringify(prev)} → ${JSON.stringify(frame)}`);
+    prev = frame;
+  }
+});
+
+test("в черновике цитата развёрнута, в сообщении свёрнута, раскладка одинаковая", () => {
+  const turn = newTurn();
+  addBlock(turn, tool("Bash", "ls"), true);
+  addBlock(turn, text("ok"), true);
+  const draft = pack(turn, { draft: true, open: true });
+  const final = pack(turn, { draft: false, open: true });
+  assert.match(draft[0].html, /^<blockquote>/);
+  assert.match(final[0].html, /^<blockquote expandable>/);
+  assert.deepEqual(draft.map((m) => m.parts), final.map((m) => m.parts));
+});
+
+test("длинный ход режется на сообщения не длиннее лимита, отправленное снимается с начала", () => {
+  const turn = newTurn();
+  for (let i = 0; i < 6; i++) addBlock(turn, text(`абзац ${i} ` + "x".repeat(1500)), true);
+  const messages = pack(turn, { draft: false, open: true });
+  assert.ok(messages.length > 1);
+  for (const m of messages) assert.ok(m.html.length <= LIMIT);
+  consume(turn, messages.slice(0, -1));
+  const rest = pack(turn, { draft: false, open: true });
+  assert.equal(rest.length, 1);
+  assert.equal(rest[0].html, messages.at(-1)!.html);
+});
+
+test("без verbose и для служебных инструментов строк нет", () => {
+  const turn = newTurn();
+  addBlock(turn, tool("Bash", "ls"), false);
+  addBlock(turn, tool("TodoWrite"), true);
+  finish(turn);
+  assert.equal(pack(turn, { draft: false, open: false }).length, 0);
+});
+
+test("в группе открытая цитата ждёт текста", () => {
+  const turn = newTurn();
+  addBlock(turn, tool("Bash", "ls"), true);
+  assert.equal(pack(turn, { draft: false, open: false }).length, 0);
+  addBlock(turn, text("готово"), true);
+  assert.equal(pack(turn, { draft: false, open: false }).length, 1);
+});

@@ -1,12 +1,14 @@
 // Прогон панели в мобильном Chromium: секретная ссылка, создание сессии, живой терминал, масштаб, клавиши.
-// PLAYWRIGHT=<путь к node_modules/playwright> ORIGIN=http://localhost:7682 node test/e2e.mjs
+// PLAYWRIGHT=<путь к node_modules/playwright> ORIGIN=http://localhost:7682 node test/e2e.ts
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Playwright подключается по пути из окружения, без зависимости проекта, поэтому без типов.
+type Any = any;
+
+const ROOT = path.resolve(import.meta.dirname, "..");
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require(process.env.PLAYWRIGHT || "playwright");
 const config = JSON.parse(fs.readFileSync(path.join(ROOT, "config.json"), "utf8"));
@@ -17,17 +19,17 @@ const name = `e2e-${Date.now().toString(36)}`;
 const shots = path.join(ROOT, "test", "shots");
 fs.mkdirSync(shots, { recursive: true });
 
-function check(cond, msg) {
+function check(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`FAIL: ${msg}`);
   console.log(`ok  ${msg}`);
 }
 
 // ttyd рисует на canvas, текст берётся из буфера xterm внутри iframe
-async function terminalText(page) {
-  const frame = page.frames().find((f) => f.url().includes("/tty/"));
+async function terminalText(page: Any): Promise<string> {
+  const frame = page.frames().find((f: Any) => f.url().includes("/tty/"));
   if (!frame) return "";
   return frame.evaluate(() => {
-    const b = window.term?.buffer?.active;
+    const b = (globalThis as Any).term?.buffer?.active;
     if (!b) return "";
     const out = [];
     for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true));
@@ -35,7 +37,7 @@ async function terminalText(page) {
   }).catch(() => "");
 }
 
-async function waitTerminal(page, text, timeout = 15000) {
+async function waitTerminal(page: Any, text: string, timeout = 15000): Promise<boolean> {
   const until = Date.now() + timeout;
   while (Date.now() < until) {
     if ((await terminalText(page)).includes(text)) return true;
@@ -66,13 +68,14 @@ try {
 
   check(await waitTerminal(page, `[${name}`.slice(0, 9)), "live terminal is attached to the new session over websocket");
 
-  const typeInSession = (cmd) => execFileSync(TMUX, ["send-keys", "-t", `=${name}:`, cmd, "Enter"]);
+  const typeInSession = (cmd: string) => execFileSync(TMUX, ["send-keys", "-t", `=${name}:`, cmd, "Enter"]);
   const marker = `panel-${Date.now()}`;
   const reversed = marker.split("").reverse().join("");
   typeInSession(`echo ${marker} | rev`);
   check(await waitTerminal(page, reversed), "output of the session shows in the live terminal");
 
-  const termState = () => page.frames().find((f) => f.url().includes("/tty/")).evaluate(() => ({ font: window.term.options.fontSize, cols: window.term.cols }));
+  const ttyFrame = () => page.frames().find((f: Any) => f.url().includes("/tty/"));
+  const termState = (): Promise<{ font: number; cols: number }> => ttyFrame().evaluate(() => ({ font: (globalThis as Any).term.options.fontSize, cols: (globalThis as Any).term.cols }));
   const paneWidth = () => Number(execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{window_width}"]).toString().trim());
   const before = await termState();
   check(before.font === 13 && (await page.textContent("#zoomValue")) === "13", `terminal starts at font 13 (${before.font}, ${before.cols} cols)`);
@@ -87,7 +90,7 @@ try {
   await page.waitForTimeout(300);
   check((await termState()).font === 15, "A− shrinks the font by one");
 
-  const font = await page.frames().find((f) => f.url().includes("/tty/")).evaluate(() => ({ family: window.term.options.fontFamily, loaded: document.fonts.check('13px "MesloLGS NF"') }));
+  const font = await ttyFrame().evaluate(() => ({ family: (globalThis as Any).term.options.fontFamily, loaded: (globalThis as Any).document.fonts.check('13px "MesloLGS NF"') }));
   check(font.family.includes("MesloLGS NF") && font.loaded, `terminal uses MesloLGS NF (${font.family}, loaded ${font.loaded})`);
 
   typeInSession("cat -v");
@@ -95,7 +98,7 @@ try {
   await page.click("#keys button:has-text('^B')");
   typeInSession("");
   check(await waitTerminal(page, "^B"), "^B button reaches the program as Ctrl-B");
-  await Promise.all([page.waitForResponse((r) => r.url().includes("/send")), page.click("#keys button:has-text('^C')")]);
+  await Promise.all([page.waitForResponse((r: Any) => r.url().includes("/send")), page.click("#keys button:has-text('^C')")]);
   await page.waitForTimeout(500);
   const paneCommand = () => execFileSync(TMUX, ["display-message", "-p", "-t", `=${name}:`, "#{pane_current_command}"]).toString().trim();
 
@@ -108,7 +111,7 @@ try {
   const cdp = await ctx.newCDPSession(page);
   const box = await page.locator("#frame").boundingBox();
   const x = box.x + box.width / 2;
-  const swipe = async (fromY, toY) => {
+  const swipe = async (fromY: number, toY: number) => {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: fromY }] });
     for (let i = 1; i <= 10; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: fromY + ((toY - fromY) * i) / 10 }] });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -147,13 +150,13 @@ try {
   await page.reload();
   await page.waitForSelector("#term", { state: "visible" });
   const reopened = await waitTerminal(page, `[${name}`.slice(0, 9));
-  check(reopened, `reload reopens the session from the URL${reopened ? "" : `; frames: ${page.frames().map((f) => f.url())}; tail: ${(await terminalText(page)).trim().split("\n").slice(-3).join(" | ")}`}`);
+  check(reopened, `reload reopens the session from the URL${reopened ? "" : `; frames: ${page.frames().map((f: Any) => f.url())}; tail: ${(await terminalText(page)).trim().split("\n").slice(-3).join(" | ")}`}`);
   await page.waitForTimeout(500);
   check((await termState()).font === 15, "chosen font size survives the reload");
 
   await page.click("#backBtn");
   await page.waitForSelector(`.session .name:text-is("${name}")`);
-  page.once("dialog", (d) => d.accept());
+  page.once("dialog", (d: Any) => d.accept());
   await page.locator(".session", { has: page.locator(`.name:text-is("${name}")`) }).locator("button").click();
   await page.waitForSelector(`.session .name:text-is("${name}")`, { state: "detached" });
   check(true, "session is closed from the list");
