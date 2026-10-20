@@ -4,14 +4,15 @@ import type { Block } from "../src/core/index.ts";
 import { addBlock, consume, finish, LIMIT, newTurn, pack } from "../src/telegram/turn.ts";
 
 const text = (markdown: string): Block => ({ kind: "text", markdown });
-const tool = (name: string, summary = ""): Block => ({ kind: "tool", name, summary });
+let toolSeq = 0;
+const tool = (name: string, arg = "", input: Record<string, unknown> = { file_path: arg }): Block => ({ kind: "tool", toolId: `t${++toolSeq}`, name, input });
 
 test("инструменты и текст идут в порядке появления", () => {
   const turn = newTurn();
-  for (const b of [tool("Read", "a.ts"), text("первый"), tool("Bash", "ls"), tool("Edit", "b.ts"), text("второй")]) addBlock(turn, b, true);
-  finish(turn);
+  for (const b of [tool("Read", "a.ts"), text("первый"), tool("Bash", "", { command: "uname" }), tool("Edit", "b.ts"), text("второй")]) addBlock(turn, b, true);
+  finish(turn, true);
   const [m] = pack(turn, { draft: false, open: false });
-  const order = ["Read", "первый", "Bash", "Edit", "второй"].map((s) => m.html.indexOf(s));
+  const order = ["a.ts", "первый", "uname", "b.ts", "второй"].map((s) => m.html.indexOf(s));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.equal(m.html.match(/<blockquote expandable>/g)?.length, 2);
 });
@@ -55,7 +56,7 @@ test("без verbose и для служебных инструментов ст�
   const turn = newTurn();
   addBlock(turn, tool("Bash", "ls"), false);
   addBlock(turn, tool("TodoWrite"), true);
-  finish(turn);
+  finish(turn, true);
   assert.equal(pack(turn, { draft: false, open: false }).length, 0);
 });
 

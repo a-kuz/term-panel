@@ -4,7 +4,8 @@ import type { Question } from "./questions.ts";
 
 export type Block =
   | { kind: "text"; markdown: string }
-  | { kind: "tool"; name: string; summary: string };
+  | { kind: "tool"; toolId: string; name: string; input: Record<string, unknown> }
+  | { kind: "tool-result"; toolId: string; isError: boolean; text: string };
 
 export type CoreEvent =
   // claude запустился и принимает ввод.
@@ -14,7 +15,7 @@ export type CoreEvent =
   // Ввод пришёл, когда claude не работал, и ядро запустило его само.
   | { type: "autostart"; id: string; cwd: string }
   | { type: "turn-start"; id: string }
-  // Очередной блок ответа из транскрипта: текст целиком или вызов инструмента.
+  // Очередной блок хода из транскрипта: текст целиком, вызов инструмента или его результат.
   | { type: "block"; id: string; block: Block }
   | { type: "turn-end"; id: string }
   // claude ждёт решения пользователя: разрешение, выбор в меню.

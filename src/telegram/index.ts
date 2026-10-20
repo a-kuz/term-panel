@@ -7,7 +7,9 @@ import { BOT_COMMANDS } from "./commands.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, isTelegramId } from "./ids.ts";
 import { activeStreams, flush, onBlock, onTurnStart } from "./output.ts";
+import { announceReady, announceStart } from "./notices.ts";
 import { questionClosed, showQuestion } from "./questions.ts";
+import { useChatNames } from "./telegram-tools.ts";
 import { sendScreen } from "./screen.ts";
 import { say, terminalButton, typing } from "./send.ts";
 
@@ -32,16 +34,14 @@ function onEvent(e: core.CoreEvent): void {
   if (!isTelegramId(e.id)) return;
   const { id } = e;
   switch (e.type) {
-    case "ready": {
-      const c = core.conversation(id);
-      serial(id, () => say(id, `✅ claude готов · ${code(shortHome(e.cwd))} · ${code(e.sessionId)}`, c ? terminalButton(core.sessionName(c)) : {}));
+    case "ready":
+      serial(id, () => announceReady(id, `✅ claude готов · ${code(shortHome(e.cwd))} · ${code(e.sessionId)}`, e.sessionId));
       break;
-    }
     case "not-started":
       serial(id, () => sendScreen(id, "Claude ещё не запустился, на экране:"));
       break;
     case "autostart":
-      serial(id, () => say(id, `▶️ Запускаю claude в ${code(shortHome(e.cwd))}`));
+      serial(id, () => announceStart(id, `▶️ Запускаю claude в ${code(shortHome(e.cwd))}`));
       break;
     case "turn-start":
       onTurnStart(id);
@@ -103,6 +103,7 @@ export async function startTelegram(): Promise<void> {
   if (!telegram.token || !telegram.chatId || !telegram.allowed.size) {
     throw new Error("bot.env: нужны BOT_TOKEN, CHAT_ID, ALLOWED_USERS");
   }
+  useChatNames(core.channelState("telegram-names", {}), core.save);
   core.subscribe(onEvent);
   setInterval(tickDrafts, 1000);
   setInterval(tickTyping, 4500);

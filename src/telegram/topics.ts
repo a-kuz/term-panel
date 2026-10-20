@@ -5,6 +5,7 @@ import { oneLine, shortHome } from "../util.ts";
 import { api } from "./api.ts";
 import { code, esc } from "./html.ts";
 import { isGeneral, makeId, parseId, tmuxName } from "./ids.ts";
+import { announceStart } from "./notices.ts";
 import { say, terminalButton } from "./send.ts";
 
 // Разговор темы; создаётся при первом обращении.
@@ -28,14 +29,14 @@ export async function openTopic(name: string, cwd: string, fromId: string): Prom
   Object.assign(conv(id), { cwd, launch: isGeneral(fromId) ? DEFAULT_LAUNCH : conv(fromId).launch });
   core.save();
   await core.start(id);
-  await say(id, `▶️ Запускаю claude в ${code(shortHome(cwd))}`);
+  await announceStart(id, `▶️ Запускаю claude в ${code(shortHome(cwd))}`);
 }
 
 export async function changeDir(id: string, cwd: string): Promise<void> {
   Object.assign(conv(id), { cwd, claudeSession: null, transcript: null });
   core.save();
   await core.start(id);
-  await say(id, `📂 ${code(shortHome(cwd))}, claude перезапущен`);
+  await announceStart(id, `📂 ${code(shortHome(cwd))}, claude перезапущен`);
 }
 
 export async function resumeInto(id: string, meta: core.SessionMeta): Promise<void> {
@@ -44,7 +45,7 @@ export async function resumeInto(id: string, meta: core.SessionMeta): Promise<vo
   Object.assign(conv(id), { cwd: meta.cwd ?? conv(id).cwd, claudeSession: meta.id });
   core.save();
   await core.start(id, { resume: meta.id });
-  await say(id, `↩️ Продолжаю «${esc(title.slice(0, 200))}» в ${code(shortHome(conv(id).cwd))}`);
+  await announceStart(id, `↩️ Продолжаю «${esc(title.slice(0, 200))}» в ${code(shortHome(conv(id).cwd))}`);
 }
 
 export async function attachInto(id: string, pid: number): Promise<void> {

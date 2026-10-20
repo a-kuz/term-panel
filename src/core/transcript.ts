@@ -1,13 +1,17 @@
-// Ответы claude из jsonl-транскрипта: текст и вызовы инструментов появляются там целыми блоками.
+// Ход claude из jsonl-транскрипта: текст, вызовы инструментов и их результаты появляются там целыми блоками.
 import { fileSize, readLines } from "../util.ts";
 import { conversation, save } from "./store.ts";
-import { emit } from "./events.ts";
+import { emit, type Block } from "./events.ts";
 
 interface ContentBlock {
   type: string;
   text?: string;
+  id?: string;
   name?: string;
   input?: Record<string, unknown>;
+  tool_use_id?: string;
+  content?: unknown;
+  is_error?: boolean;
 }
 
 interface TranscriptRecord {
@@ -16,12 +20,25 @@ interface TranscriptRecord {
   message?: { content?: unknown };
 }
 
-const SUMMARY_FIELDS = ["command", "file_path", "notebook_path", "pattern", "url", "query", "description", "skill"];
+// Результат инструмента бывает огромным (Read, Bash): каналу хватает начала.
+const RESULT_LIMIT = 64 * 1024;
 
-// Главный аргумент вызова одной строкой: команда, путь, запрос.
-export function toolSummary(input: Record<string, unknown> = {}): string {
-  const field = SUMMARY_FIELDS.find((f) => input[f] !== undefined && input[f] !== null);
-  return field ? String(input[field]).split("\n")[0] : "";
+function resultText(content: unknown): string {
+  const text = typeof content === "string"
+    ? content
+    : Array.isArray(content) ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n") : "";
+  return text.slice(0, RESULT_LIMIT);
+}
+
+function toBlock(rec: TranscriptRecord, b: ContentBlock): Block | null {
+  if (rec.type === "assistant") {
+    if (b.type === "text" && b.text?.trim()) return { kind: "text", markdown: b.text };
+    if (b.type === "tool_use" && b.name && b.id) return { kind: "tool", toolId: b.id, name: b.name, input: b.input ?? {} };
+  }
+  if (rec.type === "user" && b.type === "tool_result" && b.tool_use_id) {
+    return { kind: "tool-result", toolId: b.tool_use_id, isError: b.is_error === true, text: resultText(b.content) };
+  }
+  return null;
 }
 
 export function readTranscript(id: string): void {
@@ -41,10 +58,10 @@ export function readTranscript(id: string): void {
     } catch {
       continue;
     }
-    if (rec.type !== "assistant" || rec.isSidechain || !Array.isArray(rec.message?.content)) continue;
+    if (rec.isSidechain || !Array.isArray(rec.message?.content)) continue;
     for (const b of rec.message.content as ContentBlock[]) {
-      if (b.type === "text" && b.text?.trim()) emit({ type: "block", id, block: { kind: "text", markdown: b.text } });
-      else if (b.type === "tool_use" && b.name) emit({ type: "block", id, block: { kind: "tool", name: b.name, summary: toolSummary(b.input) } });
+      const block = toBlock(rec, b);
+      if (block) emit({ type: "block", id, block });
     }
   }
 }

@@ -7,6 +7,7 @@ import { code, esc } from "./html.ts";
 import { isGeneral } from "./ids.ts";
 import { sendAttachList, sendDirPicker, sendResumeList } from "./pickers.ts";
 import { sendScreen } from "./screen.ts";
+import { announceStart } from "./notices.ts";
 import { say } from "./send.ts";
 import { changeDir, conv, openTopic, resumeInto } from "./topics.ts";
 
@@ -105,7 +106,7 @@ const IN_TOPIC: Record<string, TopicHandler> = {
       c.cwd = cwd;
     }
     await core.start(id);
-    return say(id, `▶️ Запускаю claude в ${code(shortHome(c.cwd))}`);
+    return announceStart(id, `▶️ Запускаю claude в ${code(shortHome(c.cwd))}`);
   },
 
   async cd(id, args, c) {
@@ -129,7 +130,7 @@ const IN_TOPIC: Record<string, TopicHandler> = {
 
   async restart(id) {
     await core.restart(id);
-    return say(id, "🔁 Перезапускаю claude");
+    return announceStart(id, "🔁 Перезапускаю claude");
   },
 
   screen: (id) => sendScreen(id),
