@@ -12,6 +12,7 @@ import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
 import { sendScreen } from "./screen.ts";
 import { say, terminalButton, typing } from "./send.ts";
+import { renameTopic } from "./topics.ts";
 
 export { pollUpdates } from "./updates.ts";
 
@@ -54,6 +55,9 @@ function onEvent(e: core.CoreEvent): void {
       break;
     case "turn-end":
       serial(id, () => flush(id, true));
+      break;
+    case "title":
+      serial(id, () => renameTopic(id, e.title).catch((err) => console.error(`[title ${id}] ${errorMessage(err)}`)));
       break;
     case "attention":
       serial(id, async () => {

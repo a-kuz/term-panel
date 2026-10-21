@@ -18,6 +18,8 @@ interface TranscriptRecord {
   type?: string;
   isSidechain?: boolean;
   message?: { content?: unknown };
+  aiTitle?: string;
+  customTitle?: string;
 }
 
 // Результат инструмента бывает огромным (Read, Bash): каналу хватает начала.
@@ -57,6 +59,12 @@ export function readTranscript(id: string): void {
       rec = JSON.parse(line);
     } catch {
       continue;
+    }
+    const title = rec.type === "custom-title" ? rec.customTitle : rec.type === "ai-title" ? rec.aiTitle : undefined;
+    if (title && title !== c.title) {
+      c.title = title;
+      save();
+      emit({ type: "title", id, title });
     }
     if (rec.isSidechain || !Array.isArray(rec.message?.content)) continue;
     for (const b of rec.message.content as ContentBlock[]) {

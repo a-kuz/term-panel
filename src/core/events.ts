@@ -18,6 +18,8 @@ export type CoreEvent =
   // Очередной блок хода из транскрипта: текст целиком, вызов инструмента или его результат.
   | { type: "block"; id: string; block: Block }
   | { type: "turn-end"; id: string }
+  // claude назвал разговор (сам или командой /rename).
+  | { type: "title"; id: string; title: string }
   // claude ждёт решения пользователя: разрешение, выбор в меню.
   | { type: "attention"; id: string; message: string | null }
   // AskUserQuestion: claude ждёт ответа через answerQuestion.

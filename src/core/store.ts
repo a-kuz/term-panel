@@ -21,6 +21,8 @@ export interface Conversation {
   attached?: Attachment;
   claudeSession?: string | null;
   transcript?: string | null;
+  // Название разговора из транскрипта claude.
+  title?: string;
   // Сколько байт транскрипта уже прочитано.
   pos?: number;
 }

@@ -33,9 +33,14 @@ function isBlankPrivateTopic(id: string): boolean {
   return isPrivate(id) && !isGeneral(id) && !c?.running && !c?.claudeSession;
 }
 
+export async function renameTopic(id: string, name: string): Promise<void> {
+  if (isGeneral(id)) return;
+  await api("editForumTopic", { ...where(id), name: topicName(name) });
+}
+
 async function topicFor(fromId: string, name: string): Promise<string> {
   if (!isBlankPrivateTopic(fromId)) return createTopic(fromId, name);
-  await api("editForumTopic", { ...where(fromId), name: topicName(name) });
+  await renameTopic(fromId, name);
   return fromId;
 }
 
