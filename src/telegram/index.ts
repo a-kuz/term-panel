@@ -6,7 +6,7 @@ import { api } from "./api.ts";
 import { BOT_COMMANDS } from "./commands.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, isTelegramId } from "./ids.ts";
-import { activeStreams, flush, onBlock, onTurnStart } from "./output.ts";
+import { activeStreams, flush, onBlock, onTurnStart, sendBlockImages } from "./output.ts";
 import { announceReady, announceStart } from "./notices.ts";
 import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
@@ -52,6 +52,7 @@ function onEvent(e: core.CoreEvent): void {
     case "block":
       onBlock(id, e.block);
       flushNow(id);
+      if (e.block.kind === "tool-result") serial(id, () => sendBlockImages(id, e.block));
       break;
     case "turn-end":
       serial(id, () => flush(id, true));

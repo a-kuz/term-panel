@@ -3,20 +3,31 @@
 import type { Block } from "../core/index.ts";
 import { chunkMd, mdToHtml } from "./html.ts";
 import { isTelegramTool, renderTelegramTool, type Rendered, type ToolResult } from "./telegram-tools.ts";
-import { toolLine } from "./tools.ts";
+import { toolDetail, toolLine } from "./tools.ts";
 
 // Запас до лимита Telegram в 4096 символов.
 export const LIMIT = 3900;
 
 const SILENT_TOOLS = new Set(["AskUserQuestion", "TodoWrite", "TaskCreate", "TaskUpdate", "ToolSearch"]);
 
-type Part = { kind: "text"; html: string } | { kind: "tools"; lines: string[] };
+// Строка цитаты инструментов; у вызова claude есть toolId, по нему подставляются подробности результата.
+interface ToolLine {
+  html: string;
+  toolId?: string;
+  name?: string;
+  input?: Record<string, unknown>;
+}
+
+type Part = { kind: "text"; html: string } | { kind: "tools"; lines: ToolLine[] };
+
+// Сколько символов результата показывать под спойлером.
+const DETAIL_BUDGET = 1500;
 
 export interface Turn {
   // Готовые куски, ещё не отправленные сообщениями.
   parts: Part[];
   // Строки открытой цитаты инструментов: она дописывается, пока не придёт текст.
-  tools: string[];
+  tools: ToolLine[];
   // Вызовы telegram-user, ждущие результата: показываются по нему.
   waiting: Map<string, { name: string; input: Record<string, unknown> }>;
 }
@@ -24,8 +35,8 @@ export interface Turn {
 export const newTurn = (): Turn => ({ parts: [], tools: [], waiting: new Map() });
 
 // В черновике цитата развёрнута, чтобы были видны новые вызовы; в сообщении — свёрнута.
-const quote = (lines: string[], draft: boolean) =>
-  `<blockquote${draft ? "" : " expandable"}>${lines.join("\n")}</blockquote>`;
+const quote = (lines: ToolLine[], draft: boolean) =>
+  `<blockquote${draft ? "" : " expandable"}>${lines.map((l) => l.html).join("\n")}</blockquote>`;
 
 const render = (part: Part, draft: boolean) => (part.kind === "text" ? part.html : quote(part.lines, draft));
 
@@ -34,9 +45,34 @@ function closeTools(turn: Turn): void {
   turn.tools = [];
 }
 
-function addLine(turn: Turn, line: string): void {
+function addLine(turn: Turn, line: ToolLine): void {
   if (turn.tools.length && quote([...turn.tools, line], false).length > LIMIT) closeTools(turn);
   turn.tools.push(line);
+}
+
+// Результат вызова дописывается в его строку спойлером. Строка ищется в открытой цитате и в ещё не
+// отправленных кусках; если цитата перестаёт влезать в сообщение, предыдущие строки закрываются
+// отдельным куском, а подробности режутся, пока строка не поместится.
+function attachResult(turn: Turn, toolId: string, result: { isError: boolean; text: string }): void {
+  const at = turn.tools.findIndex((l) => l.toolId === toolId);
+  const lines = at >= 0 ? turn.tools : turn.parts.find((p): p is Extract<Part, { kind: "tools" }> => p.kind === "tools" && p.lines.some((l) => l.toolId === toolId))?.lines;
+  if (!lines) return;
+  const i = lines.findIndex((l) => l.toolId === toolId);
+  const line = lines[i];
+  const base = toolLine(line.name!, line.input!);
+  const withDetail = (budget: number) => `${base}\n${toolDetail(line.name!, line.input!, result, budget)}`;
+  let budget = DETAIL_BUDGET;
+  line.html = withDetail(budget);
+  if (at >= 0 && i > 0 && quote(lines, false).length > LIMIT) {
+    turn.parts.push({ kind: "tools", lines: lines.slice(0, i) });
+    turn.tools = lines.slice(i);
+    return attachResult(turn, toolId, result);
+  }
+  while (quote(lines, false).length > LIMIT && budget > 100) {
+    budget = Math.floor(budget / 2);
+    line.html = withDetail(budget);
+  }
+  if (quote(lines, false).length > LIMIT) line.html = base;
 }
 
 // Отправка от имени пользователя видна всегда, остальные вызовы — только с verbose.
@@ -45,7 +81,7 @@ function place(turn: Turn, r: Rendered, verbose: boolean): void {
     closeTools(turn);
     turn.parts.push({ kind: "text", html: r.html });
   } else if (verbose) {
-    addLine(turn, r.html);
+    addLine(turn, { html: r.html });
   }
 }
 
@@ -58,11 +94,11 @@ export function addBlock(turn: Turn, block: Block, verbose: boolean): void {
     case "tool":
       if (SILENT_TOOLS.has(block.name)) return;
       if (isTelegramTool(block.name)) turn.waiting.set(block.toolId, { name: block.name, input: block.input });
-      else if (verbose) addLine(turn, toolLine(block.name, block.input));
+      else if (verbose) addLine(turn, { html: `${toolLine(block.name, block.input)}\n${toolDetail(block.name, block.input, null, DETAIL_BUDGET)}`, toolId: block.toolId, name: block.name, input: block.input });
       return;
     case "tool-result": {
       const call = turn.waiting.get(block.toolId);
-      if (!call) return;
+      if (!call) return attachResult(turn, block.toolId, { isError: block.isError, text: block.text });
       turn.waiting.delete(block.toolId);
       const result: ToolResult = { isError: block.isError, text: block.text };
       place(turn, renderTelegramTool(call.name, call.input, result), verbose);

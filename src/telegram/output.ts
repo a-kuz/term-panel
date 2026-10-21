@@ -4,10 +4,11 @@
 // которое правится editMessageText.
 import { conversation, currentStatus, type Block } from "../core/index.ts";
 import { errorMessage } from "../util.ts";
+import { imagePath } from "./tools.ts";
 import { api, type Message } from "./api.ts";
-import { esc } from "./html.ts";
+import { code, esc } from "./html.ts";
 import { isPrivate, where } from "./ids.ts";
-import { editHtml, say } from "./send.ts";
+import { editHtml, say, sendImage } from "./send.ts";
 import { addBlock, consume, finish, isEmpty, newTurn, pack, type Packed, type Turn } from "./turn.ts";
 
 // Правки сообщений Telegram ограничивает строже черновиков.
@@ -41,8 +42,31 @@ function stream(id: string): Stream {
 
 export const onTurnStart = (id: string) => void stream(id);
 
+// Пути картинок, которые читает Read: подпись к изображению из результата.
+const imageReads = new Map<string, string>();
+
 export function onBlock(id: string, block: Block): void {
   addBlock(stream(id).turn, block, conversation(id)?.verbose ?? true);
+  if (block.kind === "tool") {
+    const p = imagePath(block.name, block.input);
+    if (p) imageReads.set(block.toolId, p);
+    if (imageReads.size > 200) imageReads.delete(imageReads.keys().next().value!);
+  }
+}
+
+// Изображения из результата инструмента: прочитанная Read картинка, скриншоты браузера.
+export async function sendBlockImages(id: string, block: Block): Promise<void> {
+  if (block.kind !== "tool-result") return;
+  const file = imageReads.get(block.toolId);
+  imageReads.delete(block.toolId);
+  const caption = file ? code(file) : "";
+  try {
+    for (const [i, img] of block.images.entries()) {
+      await sendImage(id, Buffer.from(img.data, "base64"), `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`, caption);
+    }
+  } catch (e) {
+    console.error(`[image ${id}] ${errorMessage(e)}`);
+  }
 }
 
 export const activeStreams = () => [...streams.keys()];

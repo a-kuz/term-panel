@@ -1,6 +1,6 @@
 import { errorMessage } from "../util.ts";
 import { panelLink } from "../panel/config.ts";
-import { api, TelegramError, type Keyboard, type Message } from "./api.ts";
+import { api, TelegramError, upload, type Keyboard, type Message } from "./api.ts";
 import { stripHtml } from "./html.ts";
 import { where } from "./ids.ts";
 
@@ -48,4 +48,15 @@ export function terminalRow(session: string): Keyboard["inline_keyboard"] {
 export function terminalButton(session: string): SendExtra {
   const rows = terminalRow(session);
   return rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
+}
+
+// Картинка в тему: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
+export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string): Promise<void> {
+  const params = { ...where(id), caption: captionHtml, parse_mode: "HTML" };
+  try {
+    await upload("sendPhoto", params, "photo", filename, data);
+  } catch (e) {
+    console.error(`[photo ${id}] ${errorMessage(e)}; отправляю файлом`);
+    await upload("sendDocument", params, "document", filename, data);
+  }
 }

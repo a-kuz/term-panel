@@ -5,7 +5,13 @@ import type { Question } from "./questions.ts";
 export type Block =
   | { kind: "text"; markdown: string }
   | { kind: "tool"; toolId: string; name: string; input: Record<string, unknown> }
-  | { kind: "tool-result"; toolId: string; isError: boolean; text: string };
+  // Картинки результата (скриншоты, Read файла изображения) — base64.
+  | { kind: "tool-result"; toolId: string; isError: boolean; text: string; images: ToolImage[] };
+
+export interface ToolImage {
+  mediaType: string;
+  data: string;
+}
 
 export type CoreEvent =
   // claude запустился и принимает ввод.

@@ -1,7 +1,7 @@
 // Ход claude из jsonl-транскрипта: текст, вызовы инструментов и их результаты появляются там целыми блоками.
 import { fileSize, readLines } from "../util.ts";
 import { conversation, save } from "./store.ts";
-import { emit, type Block } from "./events.ts";
+import { emit, type Block, type ToolImage } from "./events.ts";
 
 interface ContentBlock {
   type: string;
@@ -32,13 +32,23 @@ function resultText(content: unknown): string {
   return text.slice(0, RESULT_LIMIT);
 }
 
+function resultImages(content: unknown): ToolImage[] {
+  if (!Array.isArray(content)) return [];
+  const out: ToolImage[] = [];
+  for (const c of content) {
+    const src = c?.type === "image" ? c.source : null;
+    if (src?.type === "base64" && typeof src.data === "string" && typeof src.media_type === "string") out.push({ mediaType: src.media_type, data: src.data });
+  }
+  return out;
+}
+
 function toBlock(rec: TranscriptRecord, b: ContentBlock): Block | null {
   if (rec.type === "assistant") {
     if (b.type === "text" && b.text?.trim()) return { kind: "text", markdown: b.text };
     if (b.type === "tool_use" && b.name && b.id) return { kind: "tool", toolId: b.id, name: b.name, input: b.input ?? {} };
   }
   if (rec.type === "user" && b.type === "tool_result" && b.tool_use_id) {
-    return { kind: "tool-result", toolId: b.tool_use_id, isError: b.is_error === true, text: resultText(b.content) };
+    return { kind: "tool-result", toolId: b.tool_use_id, isError: b.is_error === true, text: resultText(b.content), images: resultImages(b.content) };
   }
   return null;
 }

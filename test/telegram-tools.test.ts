@@ -15,7 +15,7 @@ function render(calls: [string, Record<string, unknown>, string, boolean?][], ve
   calls.forEach(([tool, input, result, isError = false], i) => {
     const blocks: Block[] = [
       { kind: "tool", toolId: `c${i}`, name: mcp(tool), input },
-      { kind: "tool-result", toolId: `c${i}`, isError, text: result },
+      { kind: "tool-result", toolId: `c${i}`, isError, text: result, images: [] },
     ];
     for (const b of blocks) addBlock(turn, b, verbose);
   });
@@ -60,7 +60,34 @@ test("Bash показывается описанием, без описания 
   addBlock(turn, { kind: "tool", toolId: "b2", name: "Bash", input: { command: "ls -la\nmore" } }, true);
   finish(turn, true);
   const html = pack(turn, { draft: false, open: false })[0].html;
-  assert.match(html, /💻 Считает строки\n💻 <code>ls -la<\/code>/);
+  assert.match(html, /💻 Считает строки\n<tg-spoiler><code>\$ cd x[\s\S]*<\/code><\/tg-spoiler>\n💻 <code>ls -la<\/code>/);
+});
+
+test("команда и результат целиком под спойлером, длинный результат режется", () => {
+  const turn = newTurn();
+  addBlock(turn, { kind: "tool", toolId: "b1", name: "Bash", input: { command: "ls", description: "Список" } }, true);
+  addBlock(turn, { kind: "tool-result", toolId: "b1", isError: false, text: "a\nb", images: [] }, true);
+  addBlock(turn, { kind: "tool", toolId: "b2", name: "Bash", input: { command: "cat big" } }, true);
+  addBlock(turn, { kind: "tool-result", toolId: "b2", isError: true, text: Array.from({ length: 3000 }, (_, i) => `line ${i}`).join("\n"), images: [] }, true);
+  finish(turn, true);
+  const messages = pack(turn, { draft: false, open: false });
+  assert.match(messages[0].html, /💻 Список\n<tg-spoiler><code>\$ ls\n\na\nb<\/code><\/tg-spoiler>/);
+  const all = messages.map((m) => m.html).join("\n\n");
+  assert.match(all, /⚠️ line 0\n[\s\S]*… ещё \d+ строк<\/code><\/tg-spoiler>/);
+  for (const m of messages) assert.ok(m.html.length <= 3900, `сообщение ${m.html.length} символов`);
+});
+
+test("результаты, не влезающие в одну цитату, уходят отдельными сообщениями", () => {
+  const turn = newTurn();
+  for (let i = 0; i < 6; i++) {
+    addBlock(turn, { kind: "tool", toolId: `t${i}`, name: "Bash", input: { command: `cmd ${i}` } }, true);
+    addBlock(turn, { kind: "tool-result", toolId: `t${i}`, isError: false, text: "x".repeat(1400), images: [] }, true);
+  }
+  finish(turn, true);
+  const messages = pack(turn, { draft: false, open: false });
+  assert.ok(messages.length >= 3);
+  for (const m of messages) assert.ok(m.html.length <= 3900, `сообщение ${m.html.length} символов`);
+  assert.equal(messages.map((m) => m.html).join("").match(/<tg-spoiler>/g)?.length, 6);
 });
 
 test("ошибка telegram-mcp приходит текстом без is_error и всё равно видна", () => {

@@ -85,6 +85,17 @@ export async function api<T = unknown>(method: string, params: object = {}, atte
   throw new TelegramError(method, data.description ?? `error ${data.error_code}`);
 }
 
+// Метод с файлом: multipart, файл в поле field.
+export async function upload<T = unknown>(method: string, params: Record<string, unknown>, field: string, filename: string, data: Buffer): Promise<T> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+  form.append(field, new Blob([new Uint8Array(data)]), filename);
+  const res = await fetch(`https://api.telegram.org/bot${telegram.token}/${method}`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+  const reply = (await res.json()) as Reply<T>;
+  if (reply.ok) return reply.result;
+  throw new TelegramError(method, reply.description ?? `error ${reply.error_code}`);
+}
+
 export async function downloadFile(fileId: string): Promise<{ path: string; data: Buffer }> {
   const file = await api<{ file_path: string }>("getFile", { file_id: fileId });
   const res = await fetch(`https://api.telegram.org/file/bot${telegram.token}/${file.file_path}`);
