@@ -53,6 +53,11 @@ export function createConversation(id: string, init: Conversation): Conversation
   return conversations[id];
 }
 
+export function deleteConversation(id: string): void {
+  delete conversations[id];
+  save();
+}
+
 export function channelState<T extends object>(name: string, init: T): T {
   return (state.channels[name] ??= init) as T;
 }

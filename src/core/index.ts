@@ -1,5 +1,5 @@
 // Ядро: claude в tmux, его ответы и события. Каналы (Telegram, веб-чат) работают только через этот модуль.
-export { conversations, conversation, createConversation, channelState, save, type Conversation } from "./store.ts";
+export { conversations, conversation, createConversation, deleteConversation, channelState, save, type Conversation } from "./store.ts";
 export { subscribe, type CoreEvent, type Block } from "./events.ts";
 export { turnState } from "./live.ts";
 export { start, stop, restart, attach, send, pressKeys, screen, currentStatus, isAlive, sessionName, type StartMode } from "./sessions.ts";

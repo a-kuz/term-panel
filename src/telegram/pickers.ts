@@ -7,7 +7,7 @@ import { api, type Keyboard, type Message } from "./api.ts";
 import { code } from "./html.ts";
 import { isGeneral } from "./ids.ts";
 import { say, sendHtml, editHtml } from "./send.ts";
-import { changeDir, conv, openTopic } from "./topics.ts";
+import { changeDir, conv, isBlankPrivateTopic, openTopic } from "./topics.ts";
 
 const PAGE = 12;
 
@@ -60,9 +60,9 @@ export async function onDirButton(message: Message, value: string, isPage: boole
   return null;
 }
 
-// В теме — разговоры её папки, иначе (или с all) — все.
+// В теме с claude — разговоры её папки, вне темы и в пустой теме (или с all) — все.
 export async function sendResumeList(id: string, all: boolean): Promise<void> {
-  const local = !isGeneral(id) && !all;
+  const local = !isGeneral(id) && !isBlankPrivateTopic(id) && !all;
   const cwd = local ? conv(id).cwd : null;
   const list = recentSessions({ cwd });
   if (!list.length) {

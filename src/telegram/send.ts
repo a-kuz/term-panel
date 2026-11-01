@@ -3,12 +3,14 @@ import { panelLink } from "../panel/config.ts";
 import { api, TelegramError, upload, type Keyboard, type Message } from "./api.ts";
 import { stripHtml } from "./html.ts";
 import { where } from "./ids.ts";
+import { forgetTopic } from "./topics.ts";
 
 export interface SendExtra {
   reply_markup?: Keyboard;
 }
 
 const badMarkup = (e: unknown) => e instanceof TelegramError && /parse entities|can't find end/i.test(e.description);
+const noThread = (e: unknown) => e instanceof TelegramError && /thread not found/i.test(e.description);
 
 // Отправка в тему: HTML, при ошибке разметки — тем же текстом без неё.
 export async function sendHtml(id: string, html: string, extra: SendExtra = {}): Promise<Message> {
@@ -25,7 +27,8 @@ export async function say(id: string, html: string, extra?: SendExtra): Promise<
   try {
     return await sendHtml(id, html, extra);
   } catch (e) {
-    console.error(`[send ${id}] ${errorMessage(e)}`);
+    if (noThread(e)) await forgetTopic(id);
+    else console.error(`[send ${id}] ${errorMessage(e)}`);
     return null;
   }
 }
@@ -56,6 +59,7 @@ export async function sendImage(id: string, data: Buffer, filename: string, capt
   try {
     await upload("sendPhoto", params, "photo", filename, data);
   } catch (e) {
+    if (noThread(e)) return forgetTopic(id);
     console.error(`[photo ${id}] ${errorMessage(e)}; отправляю файлом`);
     await upload("sendDocument", params, "document", filename, data);
   }

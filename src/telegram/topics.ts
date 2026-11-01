@@ -28,7 +28,7 @@ export async function createTopic(fromId: string, name: string): Promise<string>
 
 // В личке Telegram сам заводит тему из первого сообщения (например «/new»), и команда приходит уже из неё.
 // Пока claude в такой теме не было, она переименовывается и становится темой разговора.
-function isBlankPrivateTopic(id: string): boolean {
+export function isBlankPrivateTopic(id: string): boolean {
   const c = core.conversation(id);
   return isPrivate(id) && !isGeneral(id) && !c?.running && !c?.claudeSession;
 }
@@ -78,4 +78,12 @@ export async function attachInto(id: string, pid: number): Promise<void> {
     `🔗 Подключено к tmux ${code(claude.tmuxSession)}: «${esc(claude.title.slice(0, 200))}» в ${code(shortHome(claude.cwd))}. ` +
     "Сообщения отсюда уходят в эту сессию, /stop отвяжет тему, не останавливая claude.",
     terminalButton(claude.tmuxSession));
+}
+
+// Тему удалили в Telegram: бот забывает разговор, tmux-сессия с claude остаётся (её видно в панели и /attach).
+export async function forgetTopic(id: string): Promise<void> {
+  const c = core.conversation(id);
+  if (!c) return;
+  console.error(`[topic ${id}] темы больше нет, разговор забыт, tmux ${core.sessionName(c)} остаётся`);
+  core.deleteConversation(id);
 }
