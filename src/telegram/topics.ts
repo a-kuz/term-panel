@@ -34,6 +34,12 @@ export function isBlankPrivateTopic(id: string): boolean {
   return isPrivate(id) && !isGeneral(id) && !c?.running && !c?.claudeSession;
 }
 
+// Имя темы по названию разговора claude; клиент показывает его только у тем, созданных ботом.
+export async function renameTopic(id: string, name: string): Promise<void> {
+  if (isGeneral(id)) return;
+  await api("editForumTopic", { ...where(id), name: topicName(name) });
+}
+
 export async function topicFor(fromId: string, name: string): Promise<string> {
   const id = await createTopic(fromId, name);
   if (isBlankPrivateTopic(fromId)) {
