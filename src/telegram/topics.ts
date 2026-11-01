@@ -1,7 +1,7 @@
 // Темы Telegram и их разговоры: новый claude в папке, прошлый разговор, уже запущенный claude.
 import { DEFAULT_CWD, DEFAULT_LAUNCH } from "../config.ts";
 import * as core from "../core/index.ts";
-import { oneLine, shortHome } from "../util.ts";
+import { errorMessage, oneLine, shortHome } from "../util.ts";
 import { api } from "./api.ts";
 import { code, esc } from "./html.ts";
 import { isGeneral, isPrivate, makeId, parseId, tmuxName, where } from "./ids.ts";
@@ -27,26 +27,26 @@ export async function createTopic(fromId: string, name: string): Promise<string>
 }
 
 // В личке Telegram сам заводит тему из первого сообщения (например «/new»), и команда приходит уже из неё.
-// Пока claude в такой теме не было, она переименовывается и становится темой разговора.
+// Переименование такой темы клиент не показывает, поэтому пока claude в ней не было, разговор уходит
+// в новую тему с нужным именем, а пустая удаляется.
 export function isBlankPrivateTopic(id: string): boolean {
   const c = core.conversation(id);
   return isPrivate(id) && !isGeneral(id) && !c?.running && !c?.claudeSession;
 }
 
-export async function renameTopic(id: string, name: string): Promise<void> {
-  if (isGeneral(id)) return;
-  await api("editForumTopic", { ...where(id), name: topicName(name) });
-}
-
-async function topicFor(fromId: string, name: string): Promise<string> {
-  if (!isBlankPrivateTopic(fromId)) return createTopic(fromId, name);
-  await renameTopic(fromId, name);
-  return fromId;
+export async function topicFor(fromId: string, name: string): Promise<string> {
+  const id = await createTopic(fromId, name);
+  if (isBlankPrivateTopic(fromId)) {
+    await api("deleteForumTopic", where(fromId)).catch((e) => console.error(`[topic ${fromId}] не удалил пустую тему: ${errorMessage(e)}`));
+    core.deleteConversation(fromId);
+  }
+  return id;
 }
 
 export async function openTopic(name: string, cwd: string, fromId: string): Promise<void> {
+  const launch = isGeneral(fromId) ? DEFAULT_LAUNCH : conv(fromId).launch;
   const id = await topicFor(fromId, name);
-  Object.assign(conv(id), { cwd, launch: isGeneral(fromId) ? DEFAULT_LAUNCH : conv(fromId).launch });
+  Object.assign(conv(id), { cwd, launch });
   core.save();
   await core.start(id);
   await announceStart(id, `▶️ Запускаю claude в ${code(shortHome(cwd))}`);

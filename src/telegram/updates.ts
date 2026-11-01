@@ -12,7 +12,7 @@ import { onDirButton } from "./pickers.ts";
 import { answerByText, onQuestionButton } from "./questions.ts";
 import { refreshScreen } from "./screen.ts";
 import { say } from "./send.ts";
-import { attachInto, conv, createTopic, resumeInto } from "./topics.ts";
+import { attachInto, conv, isBlankPrivateTopic, resumeInto, topicFor } from "./topics.ts";
 
 const UPLOADS_DIR = path.join(RUN_DIR, "uploads");
 
@@ -52,8 +52,8 @@ async function onMessage(msg: Message): Promise<void> {
   const input = attachment ? `${text}\n\n${attachment}`.trim() : text;
   if (await answerByText(id, input)) return;
 
-  // Сообщение вне темы — новая тема с claude в папке по умолчанию.
-  if (isGeneral(id)) id = await createTopic(id, text || "файл");
+  // Сообщение вне темы или в пустой теме личного чата — новая тема с claude в папке по умолчанию.
+  if (isGeneral(id) || isBlankPrivateTopic(id)) id = await topicFor(id, text || "файл");
   conv(id);
   core.send(id, input);
 }

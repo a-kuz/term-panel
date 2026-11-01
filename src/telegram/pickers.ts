@@ -73,7 +73,7 @@ export async function sendResumeList(id: string, all: boolean): Promise<void> {
     text: `${oneLine(m.title).slice(0, 44)} · ${ago(m.mtime)}${local ? "" : " · " + path.basename(m.cwd)}`,
     callback_data: `r:${m.id}`,
   }]);
-  await say(id, isGeneral(id) ? "Продолжить в новой теме:" : "Продолжить в этой теме:", { reply_markup: { inline_keyboard: rows } });
+  await say(id, isGeneral(id) || isBlankPrivateTopic(id) ? "Продолжить в новой теме:" : "Продолжить в этой теме:", { reply_markup: { inline_keyboard: rows } });
 }
 
 export async function sendAttachList(id: string): Promise<void> {
@@ -86,7 +86,7 @@ export async function sendAttachList(id: string): Promise<void> {
     text: `${oneLine(s.title).slice(0, 36)} · ${s.tmuxSession} · ${s.status ?? "?"}`,
     callback_data: `a:${s.pid}`,
   }]);
-  await say(id, isGeneral(id) ? "Подключить в новой теме:" : "Подключить к этой теме:", { reply_markup: { inline_keyboard: rows } });
+  await say(id, isGeneral(id) || isBlankPrivateTopic(id) ? "Подключить в новой теме:" : "Подключить к этой теме:", { reply_markup: { inline_keyboard: rows } });
 }
 
 function ago(ms: number): string {
