@@ -14,13 +14,13 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   body { display:flex; flex-direction:column; height:100dvh; padding-top:env(safe-area-inset-top); }
-  button, input { font:inherit; color:inherit; }
+  button, input, select { font:inherit; color:inherit; }
   button { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
   button:active { background:#21262d; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button.danger { color:var(--danger); }
-  input { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; width:100%; }
-  input:focus { outline:none; border-color:var(--accent); }
+  input, select { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; width:100%; }
+  input:focus, select:focus { outline:none; border-color:var(--accent); }
   .hidden { display:none !important; }
   header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--panel); }
   header h1 { font-size:16px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -59,7 +59,8 @@
   <div id="list">
     <form class="new" id="newForm">
       <input id="newName" placeholder="Имя сессии" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-      <input id="newCwd" placeholder="Папка (по умолчанию ~)" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <select id="newDir"></select>
+      <input id="newCwd" class="hidden" placeholder="Путь к папке" autocapitalize="off" autocorrect="off" spellcheck="false">
       <input id="newCmd" placeholder="Команда при старте (необязательно)" autocapitalize="off" autocorrect="off" spellcheck="false">
       <button class="primary" type="submit">Создать сессию</button>
       <div class="error" id="newError"></div>
@@ -146,11 +147,37 @@ async function loadSessions() {
   }
 }
 
+const OTHER_DIR = "\0other";
+
+// Последние папки; выбор сохраняется между обновлениями списка.
+async function loadDirs() {
+  const { dirs, default: def } = await api("GET", "api/dirs");
+  const sel = $("newDir");
+  const prev = sel.value;
+  const list = dirs.includes(def) ? dirs : [def, ...dirs];
+  sel.innerHTML = "";
+  for (const d of [...list, OTHER_DIR]) {
+    const o = document.createElement("option");
+    o.value = d;
+    o.textContent = d === OTHER_DIR ? "Другая папка…" : shortPath(d);
+    sel.appendChild(o);
+  }
+  sel.value = prev && [...sel.options].some((o) => o.value === prev) ? prev : def;
+  sel.onchange();
+}
+
+$("newDir").onchange = () => {
+  const other = $("newDir").value === OTHER_DIR;
+  $("newCwd").classList.toggle("hidden", !other);
+  $("newCwd").required = other;
+};
+
 function openList() {
   current = null;
   history.replaceState(null, "", location.pathname);
   show("list");
   loadSessions().catch(() => {});
+  loadDirs().catch(() => {});
 }
 
 function openSession(name) {
@@ -319,7 +346,7 @@ $("newForm").onsubmit = async (e) => {
   $("newError").textContent = "";
   const name = $("newName").value.trim();
   try {
-    await api("POST", "api/sessions", { name, cwd: $("newCwd").value.trim(), command: $("newCmd").value.trim() });
+    await api("POST", "api/sessions", { name, cwd: $("newDir").value === OTHER_DIR ? $("newCwd").value.trim() : $("newDir").value, command: $("newCmd").value.trim() });
     $("newName").value = ""; $("newCmd").value = "";
     openSession(name);
   } catch (err) { $("newError").textContent = err.message; }

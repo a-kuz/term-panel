@@ -31,6 +31,7 @@ export const PANEL_PORT = Number(env.PORT || 7682);
 export const DEFAULT_CWD = expandHome(env.DEFAULT_CWD || "~");
 export const DEFAULT_LAUNCH = env.LAUNCH || "claude";
 export const WS_DIR = expandHome(env.WS_DIR || "~/ws");
+export const PANEL_DEFAULT_DIR = expandHome(env.PANEL_DEFAULT_DIR || "~/ws/dostavka");
 // Узкий терминал: экран и кнопки читаются с телефона.
 export const TMUX_WIDTH = env.TMUX_WIDTH || "60";
 export const TMUX_HEIGHT = env.TMUX_HEIGHT || "50";

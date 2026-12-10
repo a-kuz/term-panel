@@ -1,5 +1,7 @@
-// REST панели: список tmux-сессий, создание и удаление, клавиши, прокрутка, снимок экрана.
+// REST панели: список tmux-сессий и последних папок, создание и удаление, клавиши, прокрутка, снимок экрана.
 import type http from "node:http";
+import { PANEL_DEFAULT_DIR } from "../config.ts";
+import { recentWorkDirs } from "../core/history.ts";
 import { inCopyMode, killSession, sendKeys, sessionTarget, tmux } from "../tmux.ts";
 import { errorMessage, expandHome, isDir } from "../util.ts";
 
@@ -88,6 +90,9 @@ async function scroll(target: string, lines: number): Promise<void> {
 
 export async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
   const parts = url.pathname.split("/").filter(Boolean); // ["api", "sessions", имя?, действие?]
+  if (parts[1] === "dirs" && parts.length === 2 && req.method === "GET") {
+    return send(res, 200, { dirs: recentWorkDirs().slice(0, 20).map((d) => d.full), default: PANEL_DEFAULT_DIR });
+  }
   if (parts[1] !== "sessions") return send(res, 404, { error: "not found" });
 
   if (parts.length === 2) {
