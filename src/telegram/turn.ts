@@ -30,9 +30,12 @@ export interface Turn {
   tools: ToolLine[];
   // Вызовы telegram-user, ждущие результата: показываются по нему.
   waiting: Map<string, { name: string; input: Record<string, unknown> }>;
+  // Все вызовы остаются в одной цитате (её показывают правкой одного сообщения), в parts попадает только текст.
+  // Не влезающие в сообщение старые строки отбрасываются.
+  single: boolean;
 }
 
-export const newTurn = (): Turn => ({ parts: [], tools: [], waiting: new Map() });
+export const newTurn = (single = false): Turn => ({ parts: [], tools: [], waiting: new Map(), single });
 
 // В черновике цитата развёрнута, чтобы были видны новые вызовы; в сообщении — свёрнута.
 const quote = (lines: ToolLine[], draft: boolean) =>
@@ -41,11 +44,17 @@ const quote = (lines: ToolLine[], draft: boolean) =>
 const render = (part: Part, draft: boolean) => (part.kind === "text" ? part.html : quote(part.lines, draft));
 
 function closeTools(turn: Turn): void {
+  if (turn.single) return;
   if (turn.tools.length) turn.parts.push({ kind: "tools", lines: turn.tools });
   turn.tools = [];
 }
 
 function addLine(turn: Turn, line: ToolLine): void {
+  if (turn.single) {
+    turn.tools.push(line);
+    while (turn.tools.length > 1 && quote(turn.tools, false).length > LIMIT) turn.tools.shift();
+    return;
+  }
   if (turn.tools.length && quote([...turn.tools, line], false).length > LIMIT) closeTools(turn);
   turn.tools.push(line);
 }
@@ -63,7 +72,9 @@ function attachResult(turn: Turn, toolId: string, result: { isError: boolean; te
   const withDetail = (budget: number) => `${base}\n${toolDetail(line.name!, line.input!, result, budget)}`;
   let budget = DETAIL_BUDGET;
   line.html = withDetail(budget);
-  if (at >= 0 && i > 0 && quote(lines, false).length > LIMIT) {
+  if (turn.single && at >= 0) {
+    while (lines.length > 1 && quote(lines, false).length > LIMIT) lines.shift();
+  } else if (at >= 0 && i > 0 && quote(lines, false).length > LIMIT) {
     turn.parts.push({ kind: "tools", lines: lines.slice(0, i) });
     turn.tools = lines.slice(i);
     return attachResult(turn, toolId, result);

@@ -54,8 +54,8 @@ export function terminalButton(session: string): SendExtra {
 }
 
 // Картинка в тему: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
-export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string): Promise<void> {
-  const params = { ...where(id), caption: captionHtml, parse_mode: "HTML" };
+export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string, silent = false): Promise<void> {
+  const params = { ...where(id), caption: captionHtml, parse_mode: "HTML", ...(silent ? { disable_notification: true } : {}) };
   try {
     await upload("sendPhoto", params, "photo", filename, data);
   } catch (e) {

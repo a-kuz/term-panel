@@ -67,3 +67,19 @@ test("в группе открытая цитата ждёт текста", () =
   addBlock(turn, text("готово"), true);
   assert.equal(pack(turn, { draft: false, open: false }).length, 1);
 });
+
+test("single: вызовы остаются в одной цитате, текст уходит отдельными кусками", () => {
+  const turn = newTurn(true);
+  for (const b of [tool("Read", "a.ts"), text("первый"), tool("Bash", "", { command: "uname" }), text("второй")]) addBlock(turn, b, true);
+  finish(turn, true);
+  assert.equal(turn.parts.length, 2);
+  assert.ok(turn.parts.every((p) => p.kind === "text"));
+  assert.equal(turn.tools.length, 2);
+});
+
+test("single: цитата не растёт за лимит, старые строки отбрасываются", () => {
+  const turn = newTurn(true);
+  for (let i = 0; i < 80; i++) addBlock(turn, tool("Read", `f${i}-` + "x".repeat(100)), true);
+  assert.ok(turn.tools.length < 80);
+  assert.equal(turn.parts.length, 0);
+});

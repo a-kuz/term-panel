@@ -23,6 +23,10 @@ interface Stream {
   // Последний показанный кадр; пусто — живого сообщения ещё нет.
   frame: string;
   shownAt: number;
+  // Группа: одно сообщение хода с вызовами инструментов (правится), а текст ответа уходит новыми сообщениями.
+  single: boolean;
+  activity: Message | null;
+  activityFrame: string;
 }
 
 const streams = new Map<string, Stream>();
@@ -35,12 +39,19 @@ function stream(id: string): Stream {
   let s = streams.get(id);
   if (!s) {
     const mode = isPrivate(id) && !noDraft.has(id) ? "draft" : "edit";
-    streams.set(id, (s = { turn: newTurn(), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0 }));
+    const single = !isPrivate(id);
+    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "" }));
   }
   return s;
 }
 
-export const onTurnStart = (id: string) => void stream(id);
+export function onTurnStart(id: string): void {
+  stream(id);
+  imagesSent.delete(id);
+}
+
+// Ходы, в которых картинка уже отправлена уведомлением: следующие приходят без звука.
+const imagesSent = new Set<string>();
 
 // Пути картинок, которые читает Read: подпись к изображению из результата.
 const imageReads = new Map<string, string>();
@@ -62,7 +73,9 @@ export async function sendBlockImages(id: string, block: Block): Promise<void> {
   const caption = file ? code(file) : "";
   try {
     for (const [i, img] of block.images.entries()) {
-      await sendImage(id, Buffer.from(img.data, "base64"), `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`, caption);
+      const silent = !isPrivate(id) && imagesSent.has(id);
+      imagesSent.add(id);
+      await sendImage(id, Buffer.from(img.data, "base64"), `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`, caption, silent);
     }
   } catch (e) {
     console.error(`[image ${id}] ${errorMessage(e)}`);
@@ -78,6 +91,7 @@ export async function flush(id: string, final: boolean): Promise<void> {
     streams.delete(id);
     finish(s.turn, conversation(id)?.verbose ?? true);
   }
+  if (s.single) return flushGroup(id, s, final);
   const messages = pack(s.turn, { draft: false, open: true });
   if (final) return commit(id, s, messages);
   if (messages.length > 1) await commit(id, s, messages.slice(0, -1));
@@ -124,5 +138,26 @@ async function show(id: string, s: Stream, html: string): Promise<void> {
     s.live = await say(id, html);
   }
   s.frame = html;
+  s.shownAt = Date.now();
+}
+
+// Группа: текст ответа сразу уходит новыми сообщениями, вызовы инструментов правят одно сообщение,
+// созданное в начале хода (пока вызовов нет, в нём строка статуса claude).
+async function flushGroup(id: string, s: Stream, final: boolean): Promise<void> {
+  const texts = pack(s.turn, { draft: false, open: false });
+  for (const m of texts) await say(id, m.html);
+  consume(s.turn, texts);
+  if (!final && Date.now() - s.shownAt < EVERY_MS.edit) return;
+  const html = s.turn.tools.length
+    ? `<blockquote${final ? " expandable" : ""}>${s.turn.tools.map((l) => l.html).join("\n")}</blockquote>`
+    : final ? "" : `<i>${esc((await currentStatus(id)) ?? "…")}</i>`;
+  if (!html) {
+    if (s.activity) await api("deleteMessage", { chat_id: s.activity.chat.id, message_id: s.activity.message_id }).catch(() => {});
+    return;
+  }
+  if (html === s.activityFrame) return;
+  if (s.activity) await editHtml(s.activity, html);
+  else s.activity = await say(id, html);
+  s.activityFrame = html;
   s.shownAt = Date.now();
 }
