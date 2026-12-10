@@ -4,6 +4,7 @@ TypeScript без сборки: node 24 (путь в plist) запускает `
 
 `src/panel.ts` + `src/panel/` — веб-панель tmux-сессий (launchd `online.a-kuz.term-panel`, туннель `term-tunnel`).
 `src/bot.ts` — бот @akuz_claude_laptop_bot (launchd `online.a-kuz.term-bot`, плист — `term-bot.plist`, лог `bot.log`). Плисты лежат в `~/Library/LaunchAgents`; после их правки нужен `launchctl bootout` + `bootstrap`, `kickstart` старый плист не перечитывает.
+Напрямую api.telegram.org недоступен: бот ходит через локальный прокси `127.0.0.1:8080` (gost), он задан в плисте (`HTTPS_PROXY` + `NODE_USE_ENV_PROXY=1`).
 
 ## Бот
 
