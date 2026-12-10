@@ -8,7 +8,7 @@ import { imagePath } from "./tools.ts";
 import { api, type Message } from "./api.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, where } from "./ids.ts";
-import { editHtml, say, sendImage } from "./send.ts";
+import { editHtml, replaceImage, say, sendImage, type SentImage } from "./send.ts";
 import { addBlock, consume, finish, isEmpty, newTurn, pack, type Packed, type Turn } from "./turn.ts";
 
 // Правки сообщений Telegram ограничивает строже черновиков.
@@ -47,11 +47,11 @@ function stream(id: string): Stream {
 
 export function onTurnStart(id: string): void {
   stream(id);
-  imagesSent.delete(id);
+  firstImage.delete(id);
 }
 
-// Ходы, в которых картинка уже отправлена уведомлением: следующие приходят без звука.
-const imagesSent = new Set<string>();
+// Группа: первая картинка хода. Следующие заменяют её правкой сообщения, а прежняя уходит отдельным сообщением без звука.
+const firstImage = new Map<string, SentImage>();
 
 // Пути картинок, которые читает Read: подпись к изображению из результата.
 const imageReads = new Map<string, string>();
@@ -73,9 +73,21 @@ export async function sendBlockImages(id: string, block: Block): Promise<void> {
   const caption = file ? code(file) : "";
   try {
     for (const [i, img] of block.images.entries()) {
-      const silent = !isPrivate(id) && imagesSent.has(id);
-      imagesSent.add(id);
-      await sendImage(id, Buffer.from(img.data, "base64"), `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`, caption, silent);
+      const data = Buffer.from(img.data, "base64");
+      const filename = `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`;
+      const first = isPrivate(id) ? undefined : firstImage.get(id);
+      if (!first) {
+        const sent = await sendImage(id, data, filename, caption);
+        if (sent && !isPrivate(id)) firstImage.set(id, sent);
+        continue;
+      }
+      await sendImage(id, first.data, first.filename, first.caption, true);
+      try {
+        firstImage.set(id, await replaceImage(first, data, filename, caption));
+      } catch (e) {
+        console.error(`[image ${id}] editMessageMedia: ${errorMessage(e)}; отправляю без звука`);
+        await sendImage(id, data, filename, caption, true);
+      }
     }
   } catch (e) {
     console.error(`[image ${id}] ${errorMessage(e)}`);

@@ -53,14 +53,33 @@ export function terminalButton(session: string): SendExtra {
   return rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
 }
 
+export interface SentImage {
+  message: Message;
+  photo: boolean;
+  data: Buffer;
+  filename: string;
+  caption: string;
+}
+
 // Картинка в тему: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
-export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string, silent = false): Promise<void> {
+export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string, silent = false): Promise<SentImage | null> {
   const params = { ...where(id), caption: captionHtml, parse_mode: "HTML", ...(silent ? { disable_notification: true } : {}) };
+  const sent = (message: Message, photo: boolean) => ({ message, photo, data, filename, caption: captionHtml });
   try {
-    await upload("sendPhoto", params, "photo", filename, data);
+    return sent(await upload<Message>("sendPhoto", params, "photo", filename, data), true);
   } catch (e) {
-    if (noThread(e)) return forgetTopic(id);
+    if (noThread(e)) {
+      await forgetTopic(id);
+      return null;
+    }
     console.error(`[photo ${id}] ${errorMessage(e)}; отправляю файлом`);
-    await upload("sendDocument", params, "document", filename, data);
+    return sent(await upload<Message>("sendDocument", params, "document", filename, data), false);
   }
+}
+
+// Заменяет картинку в уже отправленном сообщении (без нового уведомления).
+export async function replaceImage(old: SentImage, data: Buffer, filename: string, captionHtml: string): Promise<SentImage> {
+  const media = { type: old.photo ? "photo" : "document", media: "attach://file", caption: captionHtml, parse_mode: "HTML" };
+  await upload("editMessageMedia", { chat_id: old.message.chat.id, message_id: old.message.message_id, media }, "file", filename, data);
+  return { ...old, data, filename, caption: captionHtml };
 }
