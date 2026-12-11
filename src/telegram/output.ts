@@ -5,11 +5,11 @@
 // отправляется в конце хода. Картинки показываются сразу, все в одном сообщении хода.
 import { conversation, currentStatus, type Block } from "../core/index.ts";
 import { errorMessage } from "../util.ts";
-import { imagePath } from "./tools.ts";
+import { imagePath, pdfPath } from "./tools.ts";
 import { api, type Message } from "./api.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, where } from "./ids.ts";
-import { editHtml, replaceImage, say, sendImage, sendImages, type Image, type SentImage } from "./send.ts";
+import { editHtml, replaceImage, say, sendFiles, sendImage, sendImages, type Image, type SentImage } from "./send.ts";
 import { addBlock, consume, finish, isEmpty, newTurn, pack, type Packed, type Turn } from "./turn.ts";
 
 // Правки сообщений Telegram ограничивает строже черновиков.
@@ -33,6 +33,8 @@ interface Stream {
   imageLive: SentImage | null;
   current: Image | null;
   replaced: Image[];
+  // PDF, уже отправленные за ход: Read большого файла идёт частями.
+  pdfs: Set<string>;
 }
 
 const streams = new Map<string, Stream>();
@@ -46,7 +48,7 @@ function stream(id: string): Stream {
   if (!s) {
     const mode = isPrivate(id) && !noDraft.has(id) ? "draft" : "edit";
     const single = !isPrivate(id);
-    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "", imageLive: null, current: null, replaced: [] }));
+    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "", imageLive: null, current: null, replaced: [], pdfs: new Set() }));
   }
   return s;
 }
@@ -60,6 +62,7 @@ const MAX_IMAGES = 20;
 
 // Пути картинок, которые читает Read: подпись к изображению из результата.
 const imageReads = new Map<string, string>();
+const pdfReads = new Map<string, string>();
 
 export function onBlock(id: string, block: Block): void {
   addBlock(stream(id).turn, block, conversation(id)?.verbose ?? true);
@@ -67,7 +70,23 @@ export function onBlock(id: string, block: Block): void {
     const p = imagePath(block.name, block.input);
     if (p) imageReads.set(block.toolId, p);
     if (imageReads.size > 200) imageReads.delete(imageReads.keys().next().value!);
+    const pdf = pdfPath(block.name, block.input);
+    if (pdf) pdfReads.set(block.toolId, pdf);
+    if (pdfReads.size > 200) pdfReads.delete(pdfReads.keys().next().value!);
   }
+}
+
+// PDF, прочитанный Read, уходит в чат файлом, как картинка.
+export async function sendBlockPdf(id: string, block: Block): Promise<void> {
+  if (block.kind !== "tool-result") return;
+  const file = pdfReads.get(block.toolId);
+  pdfReads.delete(block.toolId);
+  if (!file || block.isError) return;
+  const s = streams.get(id);
+  if (s?.pdfs.has(file)) return;
+  s?.pdfs.add(file);
+  const result = await sendFiles(id, [file]);
+  if (!result.startsWith("ok")) console.error(`[pdf ${id}] ${result}`);
 }
 
 // Изображения из результата инструмента: прочитанная Read картинка, скриншоты браузера.

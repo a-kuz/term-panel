@@ -6,12 +6,12 @@ import { api } from "./api.ts";
 import { BOT_COMMANDS } from "./commands.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, isTelegramId } from "./ids.ts";
-import { activeStreams, flush, onBlock, onTurnStart, sendBlockImages } from "./output.ts";
+import { activeStreams, flush, onBlock, onTurnStart, sendBlockImages, sendBlockPdf } from "./output.ts";
 import { announceReady, announceStart } from "./notices.ts";
 import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
 import { sendScreen } from "./screen.ts";
-import { say, terminalButton, typing } from "./send.ts";
+import { say, sendFiles, terminalButton, typing } from "./send.ts";
 import { renameTopic } from "./topics.ts";
 
 export { pollUpdates } from "./updates.ts";
@@ -52,7 +52,10 @@ function onEvent(e: core.CoreEvent): void {
     case "block":
       onBlock(id, e.block);
       flushNow(id);
-      if (e.block.kind === "tool-result") serial(id, () => sendBlockImages(id, e.block));
+      if (e.block.kind === "tool-result") {
+        serial(id, () => sendBlockImages(id, e.block));
+        serial(id, () => sendBlockPdf(id, e.block));
+      }
       break;
     case "turn-end":
       serial(id, () => flush(id, true));
@@ -71,6 +74,17 @@ function onEvent(e: core.CoreEvent): void {
       serial(id, async () => {
         await flush(id, true, false);
         await showQuestion(id, e.requestId, e.questions);
+      });
+      break;
+    case "files":
+      serial(id, async () => {
+        let result;
+        try {
+          result = await sendFiles(id, e.files);
+        } catch (err) {
+          result = `ошибка: ${errorMessage(err)}`;
+        }
+        core.filesSent(e.requestId, result);
       });
       break;
     case "question-closed":

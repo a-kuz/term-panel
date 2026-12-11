@@ -31,6 +31,8 @@ export type CoreEvent =
   // AskUserQuestion: claude ждёт ответа через answerQuestion.
   | { type: "question"; id: string; requestId: string; questions: Question[] }
   | { type: "question-closed"; id: string; requestId: string }
+  // claude отправляет файлы в чат (cc-plugin/send-file): канал отвечает через filesSent.
+  | { type: "files"; id: string; requestId: string; files: string[] }
   | { type: "exited"; id: string; attached: boolean }
   | { type: "error"; id: string; message: string };
 

@@ -39,9 +39,10 @@ export function askQuestion(id: string, requestId: string, input: { questions?: 
   emit({ type: "question", id, requestId, questions: parseQuestions(input) });
 }
 
-function writeAnswer(requestId: string, body: string): void {
+// Ответ ждущему скрипту cc-plugin: файл появляется целиком.
+export function writeAnswer(name: string, body: string): void {
   fs.mkdirSync(ANSWERS_DIR, { recursive: true, mode: 0o700 });
-  const file = path.join(ANSWERS_DIR, `${requestId}.json`);
+  const file = path.join(ANSWERS_DIR, name);
   fs.writeFileSync(file + ".tmp", body, { mode: 0o600 });
   fs.renameSync(file + ".tmp", file);
 }
@@ -58,9 +59,14 @@ export function answerQuestion(id: string, requestId: string, answers: Record<st
       updatedInput: { ...l.question.input, answers },
     },
   };
-  writeAnswer(requestId, output ? JSON.stringify(output) : "");
+  writeAnswer(`${requestId}.json`, output ? JSON.stringify(output) : "");
   l.question = undefined;
   return true;
+}
+
+// Итог отправки файлов для cc-plugin/send-file: «ok …» или текст ошибки.
+export function filesSent(requestId: string, result: string): void {
+  if (/^[\w-]+$/.test(requestId)) writeAnswer(`send-${requestId}.txt`, result);
 }
 
 // Ответы, которые некому забрать: хук прерван раньше, чем ответ записан.

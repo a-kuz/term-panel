@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { errorMessage } from "../util.ts";
 import { panelLink } from "../panel/config.ts";
 import { api, TelegramError, upload, type Keyboard, type Message } from "./api.ts";
@@ -104,4 +106,28 @@ export async function sendImages(id: string, images: Image[]): Promise<void> {
       for (const img of batch) await sendImage(id, img).catch((err) => console.error(`[photo ${id}] ${errorMessage(err)}`));
     }
   }
+}
+
+// Предел Bot API на загрузку файла.
+const MAX_FILE = 50 * 1024 * 1024;
+
+// Файлы от claude документами без звука, по одному. Итог — строкой для claude.
+export async function sendFiles(id: string, files: string[]): Promise<string> {
+  const sent: string[] = [];
+  const failed: string[] = [];
+  for (const file of files) {
+    const name = path.basename(file);
+    try {
+      const size = fs.statSync(file).size;
+      if (size > MAX_FILE) throw new Error(`${(size / 1024 / 1024).toFixed(1)} МБ, Telegram принимает от бота до 50 МБ`);
+      await upload("sendDocument", { ...where(id), disable_notification: true }, [{ field: "document", filename: name, data: fs.readFileSync(file) }], 300_000);
+      sent.push(name);
+    } catch (e) {
+      if (noThread(e)) await forgetTopic(id);
+      console.error(`[file ${id}] ${file}: ${errorMessage(e)}`);
+      failed.push(`${file}: ${errorMessage(e)}`);
+    }
+  }
+  if (!failed.length) return `ok: отправлено в чат: ${sent.join(", ")}`;
+  return [sent.length ? `отправлено: ${sent.join(", ")}` : "", `не отправлено:\n${failed.join("\n")}`].filter(Boolean).join("\n");
 }

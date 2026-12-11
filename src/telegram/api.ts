@@ -92,11 +92,11 @@ export interface UploadFile {
 }
 
 // Метод с файлами: multipart, каждый файл в своём поле.
-export async function upload<T = unknown>(method: string, params: Record<string, unknown>, files: UploadFile[]): Promise<T> {
+export async function upload<T = unknown>(method: string, params: Record<string, unknown>, files: UploadFile[], timeoutMs = 60_000): Promise<T> {
   const form = new FormData();
   for (const [k, v] of Object.entries(params)) if (v !== undefined) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
   for (const f of files) form.append(f.field, new Blob([new Uint8Array(f.data)]), f.filename);
-  const res = await fetch(`https://api.telegram.org/bot${telegram.token}/${method}`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+  const res = await fetch(`https://api.telegram.org/bot${telegram.token}/${method}`, { method: "POST", body: form, signal: AbortSignal.timeout(timeoutMs) });
   const reply = (await res.json()) as Reply<T>;
   if (reply.ok) return reply.result;
   throw new TelegramError(method, reply.description ?? `error ${reply.error_code}`);

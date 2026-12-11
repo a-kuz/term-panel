@@ -14,6 +14,7 @@ TypeScript без сборки: node 24 (путь в plist) запускает `
 - claude запускается через `$SHELL -ilc` (функция `claude` из `.zshrc` подставляет `--settings`), хуки бота подключаются `--plugin-dir cc-plugin`, а не `--settings`.
 - Хуки пишут `<id>\t<JSON>` в `run/hooks.log`; ответы бот читает из jsonl-транскрипта, где текст появляется целыми блоками, токенов по ходу нет ни там, ни на экране TUI.
 - AskUserQuestion: PreToolUse-хук `cc-plugin/ask.sh` ждёт файл `run/answers/<tool_use_id>.json` и выводит его (allow + `updatedInput.answers`); пустой файл — обычный диалог в терминале. После Esc хук убивается, а Stop не приходит.
+- Файлы в чат: SessionStart-хук `cc-plugin/context.sh` сообщает claude, что он в Telegram, и даёт путь к `cc-plugin/send-file` (событие `SendFile` в `run/hooks.log`, итог в `run/answers/send-<id>.txt`); картинки и PDF, прочитанные Read, бот отправляет сам.
 - `/attach` берёт живые сессии из `~/.claude/sessions/<pid>.json` (`sessionId`, `tmux`, `status: busy`).
 - `sendMessageDraft` и темы в личке работают только при включённом Threaded Mode в мини-приложении @BotFather.
 - Право `can_manage_topics` в группе MCP telegram-user выдать не умеет, выдавалось через Telethon `EditAdminRequest`.

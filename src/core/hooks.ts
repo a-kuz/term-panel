@@ -15,6 +15,9 @@ export interface HookEvent {
   tool_name?: string;
   tool_input?: { questions?: unknown };
   tool_use_id?: string;
+  // SendFile от cc-plugin/send-file.
+  request_id?: string;
+  files?: string[];
 }
 
 let pos = 0;

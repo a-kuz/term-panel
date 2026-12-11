@@ -42,6 +42,11 @@ function onHook(id: string, ev: HookEvent): void {
       readTranscript(id);
       askQuestion(id, ev.tool_use_id, ev.tool_input ?? {});
       break;
+    case "SendFile":
+      if (!ev.request_id || !ev.files?.length) break;
+      readTranscript(id);
+      emit({ type: "files", id, requestId: ev.request_id, files: ev.files });
+      break;
     case "Notification":
       if (ev.notification_type === "idle_prompt") break;
       readTranscript(id);

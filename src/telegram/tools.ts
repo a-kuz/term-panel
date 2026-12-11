@@ -28,6 +28,12 @@ export function imagePath(name: string, input: Record<string, unknown>): string 
   return p && IMAGE_EXT.has(path.extname(p).toLowerCase()) ? p : null;
 }
 
+// Путь к PDF, который читает Read, иначе null.
+export function pdfPath(name: string, input: Record<string, unknown>): string | null {
+  const p = name === "Read" && typeof input.file_path === "string" ? input.file_path : null;
+  return p && path.extname(p).toLowerCase() === ".pdf" ? p : null;
+}
+
 // Что передано инструменту: команда Bash как есть, у остальных — поля ввода.
 function inputText(name: string, input: Record<string, unknown>): string {
   if (name === "Bash" && typeof input.command === "string") return `$ ${input.command}`;

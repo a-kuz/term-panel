@@ -1,0 +1,31 @@
+#!/bin/sh
+# Отправка файлов в чат разговора: send-file <путь>... Запрос уходит боту строкой в журнал хуков,
+# итог отправки бот кладёт в $CCBOT_ANSWERS/send-<id>.txt.
+if [ -z "$CCBOT_CONV" ] || [ -z "$CCBOT_HOOKS" ] || [ -z "$CCBOT_ANSWERS" ]; then
+  echo "send-file: эта сессия claude запущена не ботом, чата для отправки нет" >&2
+  exit 1
+fi
+[ $# -gt 0 ] || { echo "использование: send-file <путь>..." >&2; exit 1; }
+files=""
+for f in "$@"; do
+  [ -f "$f" ] || { echo "send-file: нет файла $f" >&2; exit 1; }
+  p=$(realpath "$f")
+  case "$p" in *[[:cntrl:]]*) echo "send-file: управляющий символ в пути $p" >&2; exit 1 ;; esac
+  p=$(printf '%s' "$p" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  files="$files${files:+,}\"$p\""
+done
+id="$(date +%s)-$$"
+answer="$CCBOT_ANSWERS/send-$id.txt"
+printf '%s\t{"hook_event_name":"SendFile","request_id":"%s","files":[%s]}\n' "$CCBOT_CONV" "$id" "$files" >> "$CCBOT_HOOKS"
+i=0
+while [ ! -f "$answer" ]; do
+  i=$((i + 1))
+  [ $i -le 600 ] || { echo "send-file: бот не ответил за 5 минут" >&2; exit 1; }
+  sleep 0.5
+done
+result=$(cat "$answer")
+rm -f "$answer"
+case "$result" in
+  ok*) echo "$result" ;;
+  *) echo "$result" >&2; exit 1 ;;
+esac
