@@ -3,6 +3,7 @@
 TypeScript без сборки: node 24 (путь в plist) запускает `.ts` напрямую, поэтому только стираемый синтаксис (без enum и параметров-свойств) и импорты с `.ts`. Проверка — `npm run typecheck`, тесты — `npm test`.
 
 `src/panel.ts` + `src/panel/` — веб-панель tmux-сессий (launchd `online.a-kuz.term-panel`, туннель `term-tunnel`).
+Туннель — cloudflared с `~/.cloudflared/term.yml` (`protocol: http2`: QUIC через VPN `utun` отваливается, снаружи 530), лог `tunnel.log`.
 `src/bot.ts` — бот @akuz_claude_laptop_bot (launchd `online.a-kuz.term-bot`, плист — `term-bot.plist`, лог `bot.log`). Плисты лежат в `~/Library/LaunchAgents`; после их правки нужен `launchctl bootout` + `bootstrap`, `kickstart` старый плист не перечитывает.
 Напрямую api.telegram.org недоступен: бот ходит через локальный прокси `127.0.0.1:8080` (gost), он задан в плисте (`HTTPS_PROXY` + `NODE_USE_ENV_PROXY=1`).
 
