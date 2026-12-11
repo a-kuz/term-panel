@@ -73,7 +73,7 @@ async function submit(card: Card): Promise<string | null> {
 export async function showQuestion(id: string, requestId: string, questions: core.Question[]): Promise<void> {
   const card: Card = { no: ++seq, id, requestId, questions, picked: questions.map(() => []), message: null };
   cards.set(card.no, card);
-  card.message = await say(id, cardHtml(card), { reply_markup: keyboard(card) });
+  card.message = await say(id, cardHtml(card), { reply_markup: keyboard(card), notify: true });
 }
 
 export async function questionClosed(requestId: string): Promise<void> {

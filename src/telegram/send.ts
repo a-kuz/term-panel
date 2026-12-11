@@ -7,14 +7,16 @@ import { forgetTopic } from "./topics.ts";
 
 export interface SendExtra {
   reply_markup?: Keyboard;
+  // Со звуком: конец хода и вопрос claude. Остальное уходит без уведомления.
+  notify?: boolean;
 }
 
 const badMarkup = (e: unknown) => e instanceof TelegramError && /parse entities|can't find end/i.test(e.description);
 const noThread = (e: unknown) => e instanceof TelegramError && /thread not found/i.test(e.description);
 
 // Отправка в тему: HTML, при ошибке разметки — тем же текстом без неё.
-export async function sendHtml(id: string, html: string, extra: SendExtra = {}): Promise<Message> {
-  const params = { ...where(id), text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...extra };
+export async function sendHtml(id: string, html: string, { notify, ...extra }: SendExtra = {}): Promise<Message> {
+  const params = { ...where(id), text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true }, disable_notification: !notify, ...extra };
   try {
     return await api<Message>("sendMessage", params);
   } catch (e) {
@@ -61,9 +63,9 @@ export interface SentImage {
   caption: string;
 }
 
-// Картинка в тему: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
-export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string, silent = false): Promise<SentImage | null> {
-  const params = { ...where(id), caption: captionHtml, parse_mode: "HTML", ...(silent ? { disable_notification: true } : {}) };
+// Картинка в тему без звука: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
+export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string): Promise<SentImage | null> {
+  const params = { ...where(id), caption: captionHtml, parse_mode: "HTML", disable_notification: true };
   const sent = (message: Message, photo: boolean) => ({ message, photo, data, filename, caption: captionHtml });
   try {
     return sent(await upload<Message>("sendPhoto", params, "photo", filename, data), true);

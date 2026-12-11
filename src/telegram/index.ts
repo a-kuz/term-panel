@@ -63,13 +63,13 @@ function onEvent(e: core.CoreEvent): void {
     case "attention":
       serial(id, async () => {
         await sleep(400);
-        await flush(id, true);
-        await sendScreen(id, e.message || "Claude ждёт ответа");
+        await flush(id, true, false);
+        await sendScreen(id, e.message || "Claude ждёт ответа", true);
       });
       break;
     case "question":
       serial(id, async () => {
-        await flush(id, true);
+        await flush(id, true, false);
         await showQuestion(id, e.requestId, e.questions);
       });
       break;
@@ -78,7 +78,7 @@ function onEvent(e: core.CoreEvent): void {
       break;
     case "exited":
       serial(id, async () => {
-        await flush(id, true);
+        await flush(id, true, false);
         await say(id, e.attached
           ? "⏹ Подключённый claude завершился. Напиши что-нибудь — продолжу этот разговор в новой сессии."
           : "⏹ claude завершился. Напиши что-нибудь — продолжу этот разговор.");

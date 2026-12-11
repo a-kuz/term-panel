@@ -22,13 +22,13 @@ function screenHtml(text: string, title?: string): string {
   return `${title ? esc(title) + "\n" : ""}<pre>${esc(body || "(пусто)")}</pre>`;
 }
 
-export async function sendScreen(id: string, title?: string): Promise<void> {
+export async function sendScreen(id: string, title?: string, notify = false): Promise<void> {
   const text = await screen(id);
   if (text === null) {
     await say(id, "Сессии нет. Напиши что-нибудь или /open, чтобы запустить claude.");
     return;
   }
-  await say(id, screenHtml(text, title), { reply_markup: keyboard(id, text) });
+  await say(id, screenHtml(text, title), { reply_markup: keyboard(id, text), notify });
 }
 
 export async function refreshScreen(id: string, message: Message): Promise<void> {
