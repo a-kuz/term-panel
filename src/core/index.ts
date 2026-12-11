@@ -8,3 +8,4 @@ export { menuOptions, type MenuOption } from "./screen.ts";
 export { recentSessions, findSession, recentWorkDirs, type SessionMeta, type PastSession, type WorkDir } from "./history.ts";
 export { runningClaude, runningClaudes, type RunningClaude } from "./registry.ts";
 export { startCore, restoreReady } from "./engine.ts";
+export { planUsage, type Usage, type UsageWindow } from "./usage.ts";

@@ -2,13 +2,13 @@ import path from "node:path";
 import { DEFAULT_CWD, WS_DIR } from "../config.ts";
 import * as core from "../core/index.ts";
 import { panelLink } from "../panel/config.ts";
-import { expandHome, isDir, shortHome, sleep } from "../util.ts";
+import { errorMessage, expandHome, isDir, shortHome, sleep } from "../util.ts";
 import { code, esc } from "./html.ts";
-import { isGeneral } from "./ids.ts";
+import { isGeneral, isTelegramId, parseId } from "./ids.ts";
 import { sendAttachList, sendDirPicker, sendResumeList } from "./pickers.ts";
 import { sendScreen } from "./screen.ts";
 import { announceStart } from "./notices.ts";
-import { say } from "./send.ts";
+import { say, typing } from "./send.ts";
 import { changeDir, conv, openTopic, resumeInto } from "./topics.ts";
 
 const HELP = `<b>Claude Code через Telegram</b>
@@ -24,9 +24,10 @@ const HELP = `<b>Claude Code через Telegram</b>
 /screen — экран терминала с кнопками
 /esc · /enter · /keys C-c — клавиши в терминал
 /verbose — показывать ли вызовы инструментов
-/status · /term — состояние · ссылка на терминал
+/status · /term — состояние (в General — все темы) · ссылка на терминал
+/usage — лимиты подписки Claude, работает и в General
 
-Прочие /команды (/clear, /compact, /model, /effort, /context, /cost…) уходят в claude как есть.`;
+Прочие /команды (/clear, /compact, /model, /effort, /context…) уходят в claude, «_» в имени становится «-»: /add_dir → /add-dir.`;
 
 export const BOT_COMMANDS: [string, string][] = [
   ["new", "Новая тема с claude, выбор папки"],
@@ -42,14 +43,33 @@ export const BOT_COMMANDS: [string, string][] = [
   ["enter", "Enter"],
   ["keys", "Клавиши tmux: /keys C-c"],
   ["verbose", "Показывать вызовы инструментов"],
-  ["status", "Состояние темы"],
+  ["tab", "Tab"],
+  ["status", "Состояние темы, в General — все темы"],
+  ["usage", "Лимиты подписки Claude"],
   ["term", "Ссылка на веб-терминал"],
-  ["clear", "claude: /clear"],
-  ["compact", "claude: /compact"],
-  ["model", "claude: /model"],
-  ["effort", "claude: /effort"],
-  ["context", "claude: /context"],
-  ["cost", "claude: /cost"],
+  ["clear", "claude: новый разговор"],
+  ["compact", "claude: сжать контекст"],
+  ["context", "claude: что занимает контекст"],
+  ["model", "claude: сменить модель"],
+  ["effort", "claude: уровень усилий"],
+  ["fast", "claude: быстрый режим"],
+  ["plan", "claude: режим плана"],
+  ["rewind", "claude: откатить код или разговор"],
+  ["btw", "claude: вопрос, не прерывая работу"],
+  ["tasks", "claude: фоновые задачи"],
+  ["code_review", "claude: ревью текущего diff"],
+  ["security_review", "claude: ревью безопасности"],
+  ["simplify", "claude: упростить изменённый код"],
+  ["init", "claude: создать CLAUDE.md"],
+  ["memory", "claude: CLAUDE.md и память"],
+  ["add_dir", "claude: добавить рабочую папку"],
+  ["export", "claude: экспорт разговора"],
+  ["rename", "claude: переименовать разговор"],
+  ["mcp", "claude: MCP-серверы"],
+  ["permissions", "claude: правила разрешений"],
+  ["skills", "claude: список скиллов"],
+  ["hooks", "claude: хуки"],
+  ["doctor", "claude: проверка установки"],
   ["help", "Справка"],
 ];
 
@@ -64,8 +84,43 @@ async function pressKeys(id: string, keys: string[]): Promise<void> {
   await sendScreen(id);
 }
 
+const percentBar = (p: number) => "▓".repeat(Math.round(p / 10)) + "░".repeat(10 - Math.round(p / 10));
+
+const resetTime = (d: Date) => {
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString("ru-RU", sameDay ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+};
+
+async function usage(id: string): Promise<unknown> {
+  void typing(id);
+  let u: core.Usage;
+  try {
+    u = await core.planUsage();
+  } catch (e) {
+    return say(id, `⚠️ Лимиты не получил: ${esc(errorMessage(e))}`);
+  }
+  const rows = ([["5 часов", u.fiveHour], ["Неделя", u.sevenDay], ["Неделя Opus", u.sevenDayOpus], ["Неделя Sonnet", u.sevenDaySonnet]] as const)
+    .filter(([, w]) => w)
+    .map(([name, w]) => `<b>${name}</b>: <code>${percentBar(w!.percent)}</code> ${Math.round(w!.percent)}%${w!.resetsAt ? ` · сброс ${resetTime(w!.resetsAt)}` : ""}`);
+  return say(id, rows.length ? `📊 Лимиты Claude\n${rows.join("\n")}` : "Лимитов в ответе нет");
+}
+
+// Сводка по темам чата: папка и состояние claude.
+function overview(id: string): Promise<unknown> {
+  const { chat } = parseId(id);
+  const link = (cid: string, text: string) =>
+    chat < 0 ? `<a href="https://t.me/c/${String(chat).replace(/^-100/, "")}/${parseId(cid).thread}">${esc(text)}</a>` : esc(text);
+  const rows = Object.entries(core.conversations)
+    .filter(([cid, c]) => c.running && isTelegramId(cid) && parseId(cid).chat === chat && !isGeneral(cid))
+    .map(([cid, c]) => ({ cid, c, busy: core.turnState(cid).busy }))
+    .sort((a, b) => Number(b.busy) - Number(a.busy))
+    .map(({ cid, c, busy }) => `${busy ? "⏳ отвечает" : "💤 ждёт"} · ${link(cid, c.title || shortHome(c.cwd))} · ${code(shortHome(c.cwd))}`);
+  return say(id, rows.length ? `Запущено: ${rows.length}\n${rows.join("\n")}` : "Запущенных claude нет. Новая тема: /new");
+}
+
 // Команды, которые работают и вне темы.
 const ANYWHERE: Record<string, Handler> = {
+  usage: (id) => usage(id),
   start: (id) => say(id, HELP),
   help: (id) => say(id, HELP),
   attach: (id) => sendAttachList(id),
@@ -168,6 +223,10 @@ export async function onCommand(id: string, cmd: string, args: string): Promise<
     return;
   }
   if (isGeneral(id)) {
+    if (cmd === "status") {
+      await overview(id);
+      return;
+    }
     await say(id, "Эта команда работает внутри темы. Создать тему: /new");
     return;
   }
@@ -177,7 +236,7 @@ export async function onCommand(id: string, cmd: string, args: string): Promise<
     return;
   }
   // Остальное — команда самого claude; меню вроде /model видно только на экране.
-  core.send(id, `/${cmd}${args ? " " + args : ""}`);
+  core.send(id, `/${cmd.replaceAll("_", "-")}${args ? " " + args : ""}`);
   setTimeout(() => {
     if (!core.turnState(id).busy) sendScreen(id).catch(() => {});
   }, 2500);

@@ -20,11 +20,12 @@ type Input = Record<string, unknown>;
 type Item = Record<string, unknown>;
 
 // Ответы telegram-mcp об успешной отправке; любой другой текст — ошибка, флага is_error сервер не ставит.
+// После текста сервер может дописать id отправленного: «… message_id=2765».
 const SENT: Record<string, RegExp> = {
-  send_message: /^Message sent successfully\.$/,
-  reply_to_message: /^Replied to message \S+ in chat \S+\.$/,
-  send_file: /^(File sent to chat .+ from .+|Album sent to chat .+ with \d+ files)\.$/,
-  edit_message: /^Message \S+ edited\.$/,
+  send_message: /^Message sent successfully\.(\s+message_id=\d+)?$/,
+  reply_to_message: /^Replied to message \S+ in chat \S+\.(\s+message_id=\d+)?$/,
+  send_file: /^(File sent to chat .+ from .+|Album sent to chat .+ with \d+ files)\.(\s+message_id=\d+)?$/,
+  edit_message: /^Message \S+ edited\.(\s+message_id=\d+)?$/,
 };
 
 let names: Record<string, string> = {};
