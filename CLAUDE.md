@@ -17,5 +17,5 @@ TypeScript без сборки: node 24 (путь в plist) запускает `
 - `/attach` берёт живые сессии из `~/.claude/sessions/<pid>.json` (`sessionId`, `tmux`, `status: busy`).
 - `sendMessageDraft` и темы в личке работают только при включённом Threaded Mode в мини-приложении @BotFather.
 - Право `can_manage_topics` в группе MCP telegram-user выдать не умеет, выдавалось через Telethon `EditAdminRequest`.
-- Новое сообщение бота даёт уведомление и с `disable_notification` (только без звука), правка — нет: в группе по ходу хода сообщения правятся, новые уходят в конце хода.
+- Новое сообщение бота даёт уведомление и с `disable_notification` (только без звука), правка — нет: в группе по ходу хода сообщения правятся (картинки — `editMessageMedia`), новые уходят в конце хода.
 - `/usage` берёт лимиты из `api.anthropic.com/api/oauth/usage` с OAuth-токеном claude из keychain (`Claude Code-credentials`).

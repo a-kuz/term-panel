@@ -61,16 +61,30 @@ export interface Image {
   caption: string;
 }
 
+export interface SentImage {
+  message: Message;
+  photo: boolean;
+}
+
 // Картинка в тему без звука: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
-async function sendImage(id: string, img: Image): Promise<void> {
+export async function sendImage(id: string, img: Image): Promise<SentImage | null> {
   const params = { ...where(id), caption: img.caption, parse_mode: "HTML", disable_notification: true };
   try {
-    await upload("sendPhoto", params, [{ field: "photo", filename: img.filename, data: img.data }]);
+    return { message: await upload<Message>("sendPhoto", params, [{ field: "photo", filename: img.filename, data: img.data }]), photo: true };
   } catch (e) {
-    if (noThread(e)) return forgetTopic(id);
+    if (noThread(e)) {
+      await forgetTopic(id);
+      return null;
+    }
     console.error(`[photo ${id}] ${errorMessage(e)}; отправляю файлом`);
-    await upload("sendDocument", params, [{ field: "document", filename: img.filename, data: img.data }]);
+    return { message: await upload<Message>("sendDocument", params, [{ field: "document", filename: img.filename, data: img.data }]), photo: false };
   }
+}
+
+// Другая картинка в уже отправленном сообщении: правка, без уведомления.
+export async function replaceImage(sent: SentImage, img: Image): Promise<void> {
+  const media = { type: sent.photo ? "photo" : "document", media: "attach://file", caption: img.caption, parse_mode: "HTML" };
+  await upload("editMessageMedia", { chat_id: sent.message.chat.id, message_id: sent.message.message_id, media }, [{ field: "file", filename: img.filename, data: img.data }]);
 }
 
 // Картинки без звука: по 10 альбомом, а если альбом не принят — по одной.

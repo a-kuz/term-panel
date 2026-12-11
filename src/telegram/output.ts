@@ -1,15 +1,15 @@
 // Доставка хода в тему. Новое сообщение даёт уведомление даже без звука, правка — нет, поэтому
 // по ходу работы claude сообщения правятся, а новые уходят в конце хода. В личке живое сообщение —
 // черновик sendMessageDraft (пока ответа нет, в нём строка статуса claude), не влезающее в него
-// уходит следующими сообщениями. В группе ход виден правкой одного сообщения, текст ответа и
-// картинки отправляются в конце хода.
+// уходит следующими сообщениями. В группе ход виден правкой одного сообщения, текст ответа
+// отправляется в конце хода. Картинки показываются сразу, все в одном сообщении хода.
 import { conversation, currentStatus, type Block } from "../core/index.ts";
 import { errorMessage } from "../util.ts";
 import { imagePath } from "./tools.ts";
 import { api, type Message } from "./api.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, where } from "./ids.ts";
-import { editHtml, say, sendImages, type Image } from "./send.ts";
+import { editHtml, replaceImage, say, sendImage, sendImages, type Image, type SentImage } from "./send.ts";
 import { addBlock, consume, finish, isEmpty, newTurn, pack, type Packed, type Turn } from "./turn.ts";
 
 // Правки сообщений Telegram ограничивает строже черновиков.
@@ -28,8 +28,11 @@ interface Stream {
   single: boolean;
   activity: Message | null;
   activityFrame: string;
-  // Картинки хода: уходят в конце хода.
-  images: Image[];
+  // Картинка хода показывается сразу в одном сообщении, следующая заменяет её правкой; заменённые
+  // уходят альбомом в конце хода.
+  imageLive: SentImage | null;
+  current: Image | null;
+  replaced: Image[];
 }
 
 const streams = new Map<string, Stream>();
@@ -43,7 +46,7 @@ function stream(id: string): Stream {
   if (!s) {
     const mode = isPrivate(id) && !noDraft.has(id) ? "draft" : "edit";
     const single = !isPrivate(id);
-    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "", images: [] }));
+    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "", imageLive: null, current: null, replaced: [] }));
   }
   return s;
 }
@@ -52,7 +55,7 @@ export function onTurnStart(id: string): void {
   stream(id);
 }
 
-// Картинок за ход в конце уходит не больше этого числа, последние.
+// Заменённых картинок за ход в конце уходит не больше этого числа, последние.
 const MAX_IMAGES = 20;
 
 // Пути картинок, которые читает Read: подпись к изображению из результата.
@@ -67,22 +70,39 @@ export function onBlock(id: string, block: Block): void {
   }
 }
 
-// Изображения из результата инструмента (прочитанная Read картинка, скриншоты браузера) копятся до
-// конца хода; пришедшие после него уходят сразу.
+// Изображения из результата инструмента: прочитанная Read картинка, скриншоты браузера.
 export async function sendBlockImages(id: string, block: Block): Promise<void> {
   if (block.kind !== "tool-result" || !block.images.length) return;
   const file = imageReads.get(block.toolId);
   imageReads.delete(block.toolId);
   const caption = file ? code(file) : "";
-  const images = block.images.map((img, i) => ({
-    data: Buffer.from(img.data, "base64"),
-    filename: `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`,
-    caption,
-  }));
   const s = streams.get(id);
-  if (!s) return sendImages(id, images);
-  s.images.push(...images);
-  s.images.splice(0, Math.max(0, s.images.length - MAX_IMAGES));
+  try {
+    for (const [i, img] of block.images.entries()) {
+      const image = { data: Buffer.from(img.data, "base64"), filename: `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`, caption };
+      if (s) await showImage(id, s, image);
+      else await sendImage(id, image);
+    }
+  } catch (e) {
+    console.error(`[image ${id}] ${errorMessage(e)}`);
+  }
+}
+
+// Новая картинка хода: первая — новым сообщением, следующие — правкой его же.
+async function showImage(id: string, s: Stream, image: Image): Promise<void> {
+  if (s.imageLive) {
+    try {
+      await replaceImage(s.imageLive, image);
+      s.replaced.push(s.current!);
+      s.replaced.splice(0, Math.max(0, s.replaced.length - MAX_IMAGES));
+      s.current = image;
+      return;
+    } catch (e) {
+      console.error(`[image ${id}] editMessageMedia: ${errorMessage(e)}; отправляю новым сообщением`);
+    }
+  }
+  s.imageLive = await sendImage(id, image);
+  s.current = image;
 }
 
 export const activeStreams = () => [...streams.keys()];
@@ -94,7 +114,7 @@ export async function flush(id: string, final: boolean, notify = final): Promise
   if (final) {
     streams.delete(id);
     finish(s.turn, conversation(id)?.verbose ?? true);
-    await sendImages(id, s.images);
+    await sendImages(id, s.replaced);
   }
   if (s.single) return flushGroup(id, s, final, notify);
   const messages = pack(s.turn, { draft: false, open: true });
