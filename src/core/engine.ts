@@ -7,7 +7,7 @@ import { emit } from "./events.ts";
 import { readHooks, skipOldHooks, type HookEvent } from "./hooks.ts";
 import { readTranscript } from "./transcript.ts";
 import { findSession } from "./history.ts";
-import { pidAlive, registryEntry } from "./registry.ts";
+import { busySessions, pidAlive, registryEntry } from "./registry.ts";
 import { deliver, sessionName, stop } from "./sessions.ts";
 import { askQuestion, clearAnswers } from "./questions.ts";
 
@@ -105,9 +105,13 @@ export function startCore(): void {
   setInterval(() => watch().catch((e) => console.error(`[watch] ${errorMessage(e)}`)), 4500);
 }
 
-// Сессии, пережившие перезапуск бота: SessionStart уже был, ввод можно слать сразу.
+// Сессии, пережившие перезапуск бота: SessionStart уже был, ввод можно слать сразу. Ход, начатый
+// до перезапуска, продолжается: UserPromptSubmit уже был, конец хода придёт хуком Stop.
 export async function restoreReady(): Promise<void> {
+  const busy = busySessions();
   for (const [id, c] of Object.entries(conversations)) {
-    if (c.running && (await hasSession(sessionName(c)))) live(id).ready = true;
+    if (!c.running || !(await hasSession(sessionName(c)))) continue;
+    live(id).ready = true;
+    if (!c.attached && c.claudeSession && busy.has(c.claudeSession)) beginTurn(id);
   }
 }

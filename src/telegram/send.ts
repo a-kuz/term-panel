@@ -37,7 +37,7 @@ export async function say(id: string, html: string, extra?: SendExtra): Promise<
 
 export async function editHtml(message: Message, html: string, extra: SendExtra = {}): Promise<void> {
   try {
-    await api("editMessageText", { chat_id: message.chat.id, message_id: message.message_id, text: html, parse_mode: "HTML", ...extra });
+    await api("editMessageText", { chat_id: message.chat.id, message_id: message.message_id, text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...extra });
   } catch (e) {
     if (!/not modified/.test(errorMessage(e))) console.error(`[edit] ${errorMessage(e)}`);
   }
@@ -55,33 +55,39 @@ export function terminalButton(session: string): SendExtra {
   return rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
 }
 
-export interface SentImage {
-  message: Message;
-  photo: boolean;
+export interface Image {
   data: Buffer;
   filename: string;
   caption: string;
 }
 
 // Картинка в тему без звука: как фото, а если Telegram её фотографией не принимает (размер, пропорции, формат) — файлом.
-export async function sendImage(id: string, data: Buffer, filename: string, captionHtml: string): Promise<SentImage | null> {
-  const params = { ...where(id), caption: captionHtml, parse_mode: "HTML", disable_notification: true };
-  const sent = (message: Message, photo: boolean) => ({ message, photo, data, filename, caption: captionHtml });
+async function sendImage(id: string, img: Image): Promise<void> {
+  const params = { ...where(id), caption: img.caption, parse_mode: "HTML", disable_notification: true };
   try {
-    return sent(await upload<Message>("sendPhoto", params, "photo", filename, data), true);
+    await upload("sendPhoto", params, [{ field: "photo", filename: img.filename, data: img.data }]);
   } catch (e) {
-    if (noThread(e)) {
-      await forgetTopic(id);
-      return null;
-    }
+    if (noThread(e)) return forgetTopic(id);
     console.error(`[photo ${id}] ${errorMessage(e)}; отправляю файлом`);
-    return sent(await upload<Message>("sendDocument", params, "document", filename, data), false);
+    await upload("sendDocument", params, [{ field: "document", filename: img.filename, data: img.data }]);
   }
 }
 
-// Заменяет картинку в уже отправленном сообщении (без нового уведомления).
-export async function replaceImage(old: SentImage, data: Buffer, filename: string, captionHtml: string): Promise<SentImage> {
-  const media = { type: old.photo ? "photo" : "document", media: "attach://file", caption: captionHtml, parse_mode: "HTML" };
-  await upload("editMessageMedia", { chat_id: old.message.chat.id, message_id: old.message.message_id, media }, "file", filename, data);
-  return { ...old, data, filename, caption: captionHtml };
+// Картинки без звука: по 10 альбомом, а если альбом не принят — по одной.
+export async function sendImages(id: string, images: Image[]): Promise<void> {
+  for (let at = 0; at < images.length; at += 10) {
+    const batch = images.slice(at, at + 10);
+    try {
+      if (batch.length === 1) {
+        await sendImage(id, batch[0]);
+        continue;
+      }
+      const media = batch.map((img, i) => ({ type: "photo", media: `attach://f${i}`, caption: img.caption, parse_mode: "HTML" }));
+      await upload("sendMediaGroup", { ...where(id), media, disable_notification: true }, batch.map((img, i) => ({ field: `f${i}`, filename: img.filename, data: img.data })));
+    } catch (e) {
+      if (noThread(e)) return forgetTopic(id);
+      console.error(`[album ${id}] ${errorMessage(e)}; отправляю по одной`);
+      for (const img of batch) await sendImage(id, img).catch((err) => console.error(`[photo ${id}] ${errorMessage(err)}`));
+    }
+  }
 }

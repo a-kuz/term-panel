@@ -1,14 +1,15 @@
-// Доставка хода в тему: ход идёт одним живым сообщением, которое только дописывается снизу, а не
-// влезающее в него уходит следующими сообщениями. В личке живое сообщение — черновик
-// sendMessageDraft (пока ответа нет, в нём строка статуса claude), в группе — обычное сообщение,
-// которое правится editMessageText.
+// Доставка хода в тему. Новое сообщение даёт уведомление даже без звука, правка — нет, поэтому
+// по ходу работы claude сообщения правятся, а новые уходят в конце хода. В личке живое сообщение —
+// черновик sendMessageDraft (пока ответа нет, в нём строка статуса claude), не влезающее в него
+// уходит следующими сообщениями. В группе ход виден правкой одного сообщения, текст ответа и
+// картинки отправляются в конце хода.
 import { conversation, currentStatus, type Block } from "../core/index.ts";
 import { errorMessage } from "../util.ts";
 import { imagePath } from "./tools.ts";
 import { api, type Message } from "./api.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, where } from "./ids.ts";
-import { editHtml, replaceImage, say, sendImage, type SentImage } from "./send.ts";
+import { editHtml, say, sendImages, type Image } from "./send.ts";
 import { addBlock, consume, finish, isEmpty, newTurn, pack, type Packed, type Turn } from "./turn.ts";
 
 // Правки сообщений Telegram ограничивает строже черновиков.
@@ -23,12 +24,12 @@ interface Stream {
   // Последний показанный кадр; пусто — живого сообщения ещё нет.
   frame: string;
   shownAt: number;
-  // Группа: одно сообщение хода с вызовами инструментов (правится), а текст ответа уходит новыми сообщениями.
+  // Группа: одно сообщение хода, которое правится; в конце хода в нём остаются вызовы инструментов.
   single: boolean;
   activity: Message | null;
   activityFrame: string;
-  // Последний блок хода — текст: в группе он придерживается, пока не станет ясно, последний ли он.
-  lastText: boolean;
+  // Картинки хода: уходят в конце хода.
+  images: Image[];
 }
 
 const streams = new Map<string, Stream>();
@@ -42,26 +43,23 @@ function stream(id: string): Stream {
   if (!s) {
     const mode = isPrivate(id) && !noDraft.has(id) ? "draft" : "edit";
     const single = !isPrivate(id);
-    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "", lastText: false }));
+    streams.set(id, (s = { turn: newTurn(single), mode, draftId: ++draftSeq, live: null, frame: "", shownAt: 0, single, activity: null, activityFrame: "", images: [] }));
   }
   return s;
 }
 
 export function onTurnStart(id: string): void {
   stream(id);
-  firstImage.delete(id);
 }
 
-// Группа: первая картинка хода. Следующие заменяют её правкой сообщения, а прежняя уходит отдельным сообщением без звука.
-const firstImage = new Map<string, SentImage>();
+// Картинок за ход в конце уходит не больше этого числа, последние.
+const MAX_IMAGES = 20;
 
 // Пути картинок, которые читает Read: подпись к изображению из результата.
 const imageReads = new Map<string, string>();
 
 export function onBlock(id: string, block: Block): void {
-  const s = stream(id);
-  addBlock(s.turn, block, conversation(id)?.verbose ?? true);
-  s.lastText = block.kind === "text";
+  addBlock(stream(id).turn, block, conversation(id)?.verbose ?? true);
   if (block.kind === "tool") {
     const p = imagePath(block.name, block.input);
     if (p) imageReads.set(block.toolId, p);
@@ -69,33 +67,22 @@ export function onBlock(id: string, block: Block): void {
   }
 }
 
-// Изображения из результата инструмента: прочитанная Read картинка, скриншоты браузера.
+// Изображения из результата инструмента (прочитанная Read картинка, скриншоты браузера) копятся до
+// конца хода; пришедшие после него уходят сразу.
 export async function sendBlockImages(id: string, block: Block): Promise<void> {
-  if (block.kind !== "tool-result") return;
+  if (block.kind !== "tool-result" || !block.images.length) return;
   const file = imageReads.get(block.toolId);
   imageReads.delete(block.toolId);
   const caption = file ? code(file) : "";
-  try {
-    for (const [i, img] of block.images.entries()) {
-      const data = Buffer.from(img.data, "base64");
-      const filename = `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`;
-      const first = isPrivate(id) ? undefined : firstImage.get(id);
-      if (!first) {
-        const sent = await sendImage(id, data, filename, caption);
-        if (sent && !isPrivate(id)) firstImage.set(id, sent);
-        continue;
-      }
-      await sendImage(id, first.data, first.filename, first.caption);
-      try {
-        firstImage.set(id, await replaceImage(first, data, filename, caption));
-      } catch (e) {
-        console.error(`[image ${id}] editMessageMedia: ${errorMessage(e)}; отправляю без звука`);
-        await sendImage(id, data, filename, caption);
-      }
-    }
-  } catch (e) {
-    console.error(`[image ${id}] ${errorMessage(e)}`);
-  }
+  const images = block.images.map((img, i) => ({
+    data: Buffer.from(img.data, "base64"),
+    filename: `image-${i + 1}.${img.mediaType.split("/")[1] ?? "png"}`,
+    caption,
+  }));
+  const s = streams.get(id);
+  if (!s) return sendImages(id, images);
+  s.images.push(...images);
+  s.images.splice(0, Math.max(0, s.images.length - MAX_IMAGES));
 }
 
 export const activeStreams = () => [...streams.keys()];
@@ -107,6 +94,7 @@ export async function flush(id: string, final: boolean, notify = final): Promise
   if (final) {
     streams.delete(id);
     finish(s.turn, conversation(id)?.verbose ?? true);
+    await sendImages(id, s.images);
   }
   if (s.single) return flushGroup(id, s, final, notify);
   const messages = pack(s.turn, { draft: false, open: true });
@@ -164,22 +152,26 @@ async function show(id: string, s: Stream, html: string): Promise<void> {
 
 const deleteMessage = (m: Message) => api("deleteMessage", { chat_id: m.chat.id, message_id: m.message_id }).catch(() => {});
 
-// Группа: текст ответа уходит новыми сообщениями, вызовы инструментов правят одно сообщение,
-// созданное в начале хода (пока вызовов нет, в нём строка статуса claude). Текст, после которого
-// ещё ничего не пришло, ждёт следующего блока или конца хода: последнее сообщение хода идёт со звуком.
+const toolsQuote = (s: Stream, expandable: boolean) =>
+  s.turn.tools.length ? `<blockquote${expandable ? " expandable" : ""}>${s.turn.tools.map((l) => l.html).join("\n")}</blockquote>` : "";
+
+// Группа: по ходу работы в сообщении хода — хвост хода (текст и вызовы инструментов) или строка
+// статуса claude. В конце хода в нём остаются только вызовы инструментов, а текст уходит новыми
+// сообщениями, последнее — со звуком.
 async function flushGroup(id: string, s: Stream, final: boolean, notify: boolean): Promise<void> {
-  const packed = pack(s.turn, { draft: false, open: false });
-  const texts = final || !s.lastText ? packed : packed.slice(0, -1);
-  for (const [i, m] of texts.entries()) await say(id, m.html, { notify: final && notify && i === texts.length - 1 });
-  consume(s.turn, texts);
-  if (!final && Date.now() - s.shownAt < EVERY_MS.edit) return;
-  const html = s.turn.tools.length
-    ? `<blockquote${final ? " expandable" : ""}>${s.turn.tools.map((l) => l.html).join("\n")}</blockquote>`
-    : final ? "" : `<i>${esc((await currentStatus(id)) ?? "…")}</i>`;
-  if (!html) {
-    if (s.activity) await deleteMessage(s.activity);
+  if (final) {
+    const html = toolsQuote(s, true);
+    if (s.activity && !html) await deleteMessage(s.activity);
+    else if (s.activity && html !== s.activityFrame) await editHtml(s.activity, html);
+    else if (!s.activity && html) await say(id, html);
+    const texts = pack(s.turn, { draft: false, open: false });
+    for (const [i, m] of texts.entries()) await say(id, m.html, { notify: notify && i === texts.length - 1 });
     return;
   }
+  if (Date.now() - s.shownAt < EVERY_MS.edit) return;
+  const html = isEmpty(s.turn)
+    ? `<i>${esc((await currentStatus(id)) ?? "…")}</i>`
+    : pack(s.turn, { draft: true, open: true }).at(-1)!.html;
   if (html === s.activityFrame) return;
   if (s.activity) await editHtml(s.activity, html);
   else s.activity = await say(id, html);

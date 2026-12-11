@@ -73,3 +73,16 @@ export function runningClaudes(): RunningClaude[] {
   }
   return out;
 }
+
+// id разговоров claude, которые сейчас работают над ходом.
+export function busySessions(): Set<string> {
+  const out = new Set<string>();
+  for (const f of fs.readdirSync(REGISTRY_DIR)) {
+    if (!/^\d+\.json$/.test(f)) continue;
+    try {
+      const s: RegistryEntry = JSON.parse(fs.readFileSync(path.join(REGISTRY_DIR, f), "utf8"));
+      if (s.status === "busy" && s.sessionId && pidAlive(s.pid)) out.add(s.sessionId);
+    } catch {}
+  }
+  return out;
+}
