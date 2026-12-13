@@ -1,3 +1,4 @@
+import { launchForChat, launchName } from "../groups.ts";
 import path from "node:path";
 import { DEFAULT_CWD, WS_DIR } from "../config.ts";
 import * as core from "../core/index.ts";
@@ -115,7 +116,8 @@ function overview(id: string): Promise<unknown> {
     .map(([cid, c]) => ({ cid, c, busy: core.turnState(cid).busy }))
     .sort((a, b) => Number(b.busy) - Number(a.busy))
     .map(({ cid, c, busy }) => `${busy ? "⏳ отвечает" : "💤 ждёт"} · ${link(cid, c.title || shortHome(c.cwd))} · ${code(shortHome(c.cwd))}`);
-  return say(id, rows.length ? `Запущено: ${rows.length}\n${rows.join("\n")}` : "Запущенных claude нет. Новая тема: /new");
+  const header = `Модель новых тем: ${code(launchName(launchForChat(chat)))}`;
+  return say(id, header + "\n" + (rows.length ? `Запущено: ${rows.length}\n${rows.join("\n")}` : "Активных тем нет. Новая тема: /new"));
 }
 
 // Команды, которые работают и вне темы.
@@ -161,7 +163,7 @@ const IN_TOPIC: Record<string, TopicHandler> = {
       c.cwd = cwd;
     }
     await core.start(id);
-    return announceStart(id, `▶️ Запускаю claude в ${code(shortHome(c.cwd))}`);
+    return announceStart(id, `▶️ Запускаю ${launchName(c.launch)} в ${code(shortHome(c.cwd))}`);
   },
 
   async cd(id, args, c) {
@@ -180,12 +182,12 @@ const IN_TOPIC: Record<string, TopicHandler> = {
   async stop(id, _args, c) {
     const wasAttached = !!c.attached;
     await core.stop(id);
-    return say(id, wasAttached ? "🔌 Тема отвязана, claude в tmux продолжает работать" : "⏹ claude остановлен");
+    return say(id, wasAttached ? "🔌 Тема отвязана, claude в tmux продолжает работать" : `⏹ ${launchName(c.launch)} остановлен`);
   },
 
-  async restart(id) {
+  async restart(id, _args, c) {
     await core.restart(id);
-    return announceStart(id, "🔁 Перезапускаю claude");
+    return announceStart(id, `🔁 Перезапускаю ${launchName(c.launch)}`);
   },
 
   screen: (id) => sendScreen(id),

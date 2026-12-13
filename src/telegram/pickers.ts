@@ -5,7 +5,7 @@ import { recentSessions, recentWorkDirs, runningClaudes, type WorkDir } from "..
 import { clip, oneLine, shortHome } from "../util.ts";
 import { api, type Keyboard, type Message } from "./api.ts";
 import { code } from "./html.ts";
-import { isGeneral } from "./ids.ts";
+import { idOf, isGeneral } from "./ids.ts";
 import { say, sendHtml, editHtml } from "./send.ts";
 import { changeDir, conv, isBlankPrivateTopic, openTopic } from "./topics.ts";
 
@@ -20,7 +20,7 @@ interface DirPicker {
   dirs: WorkDir[];
 }
 
-const dirPickers = new Map<number, DirPicker>();
+const dirPickers = new Map<string, DirPicker>();
 
 function dirKeyboard(p: DirPicker, page: number): Keyboard {
   const slice = p.dirs.slice(page * PAGE, (page + 1) * PAGE);
@@ -40,20 +40,21 @@ export async function sendDirPicker(id: string, mode: DirMode): Promise<void> {
   const p: DirPicker = { mode, id, dirs: recentWorkDirs() };
   const title = mode === "new" ? "Папка для новой темы:" : `Сейчас ${code(shortHome(conv(id).cwd))}. Новая папка:`;
   const m = await sendHtml(id, title, { reply_markup: dirKeyboard(p, 0) });
-  dirPickers.set(m.message_id, p);
+  dirPickers.set(`${m.chat.id}:${m.message_id}`, p);
 }
 
 // Нажатие в списке папок. Возвращает текст всплывающего ответа или null.
 export async function onDirButton(message: Message, value: string, isPage: boolean): Promise<string | null> {
-  const p = dirPickers.get(message.message_id);
-  if (!p) return "Список устарел, вызови команду ещё раз";
+  const key = `${message.chat.id}:${message.message_id}`;
+  const p = dirPickers.get(key);
+  if (!p || p.id !== idOf(message)) return "Список устарел, вызови команду ещё раз";
   if (isPage) {
     await api("editMessageReplyMarkup", { chat_id: message.chat.id, message_id: message.message_id, reply_markup: dirKeyboard(p, Number(value)) });
     return null;
   }
   const dir = value === "home" ? { name: "home", full: os.homedir() } : p.dirs[Number(value)];
   if (!dir) return "Нет такой папки";
-  dirPickers.delete(message.message_id);
+  dirPickers.delete(key);
   await editHtml(message, `📂 ${code(shortHome(dir.full))}`);
   if (p.mode === "new") await openTopic(dir.name, dir.full, p.id);
   else await changeDir(p.id, dir.full);

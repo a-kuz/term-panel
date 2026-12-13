@@ -1,5 +1,6 @@
+import { launchForChat, launchName } from "../groups.ts";
 // Темы Telegram и их разговоры: новый claude в папке, прошлый разговор, уже запущенный claude.
-import { DEFAULT_CWD, DEFAULT_LAUNCH } from "../config.ts";
+import { DEFAULT_CWD } from "../config.ts";
 import * as core from "../core/index.ts";
 import { errorMessage, oneLine, shortHome } from "../util.ts";
 import { api } from "./api.ts";
@@ -11,7 +12,7 @@ import { say, terminalButton } from "./send.ts";
 // Разговор темы; создаётся при первом обращении.
 export function conv(id: string): core.Conversation {
   return core.conversation(id) ?? core.createConversation(id, {
-    cwd: DEFAULT_CWD, launch: DEFAULT_LAUNCH, verbose: true, running: false, tmux: tmuxName(id),
+    cwd: DEFAULT_CWD, launch: launchForChat(parseId(id).chat), verbose: true, running: false, tmux: tmuxName(id),
   });
 }
 
@@ -50,19 +51,19 @@ export async function topicFor(fromId: string, name: string): Promise<string> {
 }
 
 export async function openTopic(name: string, cwd: string, fromId: string): Promise<void> {
-  const launch = isGeneral(fromId) ? DEFAULT_LAUNCH : conv(fromId).launch;
+  const launch = isGeneral(fromId) ? launchForChat(parseId(fromId).chat) : conv(fromId).launch;
   const id = await topicFor(fromId, name);
   Object.assign(conv(id), { cwd, launch });
   core.save();
   await core.start(id);
-  await announceStart(id, `▶️ Запускаю claude в ${code(shortHome(cwd))}`);
+  await announceStart(id, `▶️ Запускаю ${launchName(launch)} в ${code(shortHome(cwd))}`);
 }
 
 export async function changeDir(id: string, cwd: string): Promise<void> {
   Object.assign(conv(id), { cwd, claudeSession: null, transcript: null });
   core.save();
   await core.start(id);
-  await announceStart(id, `📂 ${code(shortHome(cwd))}, claude перезапущен`);
+  await announceStart(id, `📂 ${code(shortHome(cwd))}, ${launchName(conv(id).launch)} перезапущен`);
 }
 
 export async function resumeInto(id: string, meta: core.SessionMeta): Promise<void> {

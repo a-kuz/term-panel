@@ -82,9 +82,9 @@ export async function questionClosed(requestId: string): Promise<void> {
 }
 
 // Нажатие на карточке. Возвращает текст всплывающего ответа или null.
-export async function onQuestionButton(no: number, action: string, option: string | undefined): Promise<string | null> {
+export async function onQuestionButton(id: string, no: number, action: string, option: string | undefined): Promise<string | null> {
   const card = cards.get(no);
-  if (!card) return "Вопрос уже закрыт";
+  if (!card || card.id !== id) return "Вопрос уже закрыт";
   if (action === "send") return submit(card);
   if (action === "term") {
     core.answerQuestion(card.id, card.requestId, null);

@@ -1,10 +1,11 @@
-// Входящие сообщения и нажатия кнопок. Бот работает в группе CHAT_ID и в личке разрешённых пользователей.
+import { allowedChat } from "../groups.ts";
+// Сообщения и кнопки принимаются только от разрешённых пользователей.
 import fs from "node:fs";
 import path from "node:path";
-import { RUN_DIR, telegram } from "../config.ts";
+import { RUN_DIR } from "../config.ts";
 import * as core from "../core/index.ts";
 import { errorMessage, sleep } from "../util.ts";
-import { api, downloadFile, type CallbackQuery, type Chat, type Message, type Update } from "./api.ts";
+import { api, downloadFile, type CallbackQuery, type Message, type Update } from "./api.ts";
 import { onCommand } from "./commands.ts";
 import { esc } from "./html.ts";
 import { idOf, isGeneral } from "./ids.ts";
@@ -17,9 +18,6 @@ import { attachInto, conv, isBlankPrivateTopic, resumeInto, topicFor } from "./t
 const UPLOADS_DIR = path.join(RUN_DIR, "uploads");
 
 const poll = core.channelState("telegram", { offset: 0 });
-
-const allowedChat = (chat: Chat, userId: number | undefined) =>
-  userId !== undefined && telegram.allowed.has(userId) && (chat.id === telegram.chatId || (chat.type === "private" && chat.id === userId));
 
 // Вложение сохраняется в run/uploads/<id>/, claude получает путь к файлу.
 async function saveAttachment(id: string, msg: Message): Promise<string | null> {
@@ -63,6 +61,7 @@ async function onCallback(q: CallbackQuery): Promise<void> {
   if (!q.message || !allowedChat(q.message.chat, q.from.id)) return void (await answer());
   const message = q.message;
   const [kind, a, b, c] = (q.data ?? "").split(":");
+  if ((kind === "k" || kind === "s") && a !== idOf(message)) return void (await answer("Кнопка другой темы"));
   try {
     switch (kind) {
       case "k":
@@ -77,7 +76,7 @@ async function onCallback(q: CallbackQuery): Promise<void> {
       case "dp":
         return void (await answer((await onDirButton(message, a, kind === "dp")) ?? undefined));
       case "q":
-        return void (await answer((await onQuestionButton(Number(a), b, c)) ?? undefined));
+        return void (await answer((await onQuestionButton(idOf(message), Number(a), b, c)) ?? undefined));
       case "a":
         await answer("Подключаю");
         return await attachInto(idOf(message), Number(a));
@@ -114,7 +113,7 @@ export async function pollUpdates(): Promise<never> {
       } catch (e) {
         console.error(`[update] ${e instanceof Error ? e.stack : e}`);
         const m = u.message ?? u.callback_query?.message;
-        if (m) await say(idOf(m), `⚠️ ${esc(errorMessage(e))}`);
+        if (m && allowedChat(m.chat, u.message?.from?.id ?? u.callback_query?.from.id)) await say(idOf(m), `⚠️ ${esc(errorMessage(e))}`);
       }
     }
   }

@@ -1,3 +1,4 @@
+import { groupFor, launchName, readGroups } from "../groups.ts";
 // Канал Telegram: тема форум-группы или лички с ботом — отдельный разговор с claude.
 import { telegram } from "../config.ts";
 import * as core from "../core/index.ts";
@@ -5,7 +6,7 @@ import { errorMessage, shortHome, sleep } from "../util.ts";
 import { api } from "./api.ts";
 import { BOT_COMMANDS } from "./commands.ts";
 import { code, esc } from "./html.ts";
-import { isPrivate, isTelegramId } from "./ids.ts";
+import { isPrivate, isTelegramId, parseId } from "./ids.ts";
 import { activeStreams, flush, onBlock, onTurnStart, sendBlockImages, sendBlockPdf } from "./output.ts";
 import { announceReady, announceStart } from "./notices.ts";
 import { questionClosed, showQuestion } from "./questions.ts";
@@ -34,15 +35,17 @@ const flushNow = (id: string) => serial(id, () => flush(id, !core.turnState(id).
 function onEvent(e: core.CoreEvent): void {
   if (!isTelegramId(e.id)) return;
   const { id } = e;
+  if (!isPrivate(id) && !groupFor(parseId(id).chat)?.enabled) return;
+  const name = () => launchName(core.conversation(id)?.launch ?? "");
   switch (e.type) {
     case "ready":
-      serial(id, () => announceReady(id, `✅ claude готов · ${code(shortHome(e.cwd))} · ${code(e.sessionId)}`, e.sessionId));
+      serial(id, () => announceReady(id, `✅ ${name()} готов · ${code(shortHome(e.cwd))} · ${code(e.sessionId)}`, e.sessionId));
       break;
     case "not-started":
-      serial(id, () => sendScreen(id, "Claude ещё не запустился, на экране:"));
+      serial(id, () => sendScreen(id, `${name()} ещё не запустился`));
       break;
     case "autostart":
-      serial(id, () => announceStart(id, `▶️ Запускаю claude в ${code(shortHome(e.cwd))}`));
+      serial(id, () => announceStart(id, `▶️ Запускаю ${name()} в ${code(shortHome(e.cwd))}`));
       break;
     case "turn-start":
       onTurnStart(id);
@@ -67,7 +70,7 @@ function onEvent(e: core.CoreEvent): void {
       serial(id, async () => {
         await sleep(400);
         await flush(id, true, false);
-        await sendScreen(id, e.message || "Claude ждёт ответа", true);
+        await sendScreen(id, e.message || `${name()} ждёт ответа`, true);
       });
       break;
     case "question":
@@ -95,7 +98,7 @@ function onEvent(e: core.CoreEvent): void {
         await flush(id, true, false);
         await say(id, e.attached
           ? "⏹ Подключённый claude завершился. Напиши что-нибудь — продолжу этот разговор в новой сессии."
-          : "⏹ claude завершился. Напиши что-нибудь — продолжу этот разговор.");
+          : `⏹ ${name()} завершился. Напиши что-нибудь — продолжу этот разговор.`);
       });
       break;
     case "error":
@@ -119,15 +122,15 @@ function tickTyping(): void {
 }
 
 export async function startTelegram(): Promise<void> {
-  if (!telegram.token || !telegram.chatId || !telegram.allowed.size) {
-    throw new Error("bot.env: нужны BOT_TOKEN, CHAT_ID, ALLOWED_USERS");
+  if (!telegram.token || !telegram.allowed.size) {
+    throw new Error("bot.env: нужны BOT_TOKEN и ALLOWED_USERS");
   }
   useChatNames(core.channelState("telegram-names", {}), core.save);
   core.subscribe(onEvent);
   setInterval(tickDrafts, 1000);
   setInterval(tickTyping, 4500);
   const commands = BOT_COMMANDS.map(([command, description]) => ({ command, description }));
-  for (const chat_id of [telegram.chatId, ...telegram.allowed]) {
+  for (const chat_id of [...telegram.allowed, ...readGroups().filter(g => g.enabled).map(g => g.chatId)]) {
     await api("setMyCommands", { commands, scope: { type: "chat", chat_id } }).catch((e) => console.error(`[commands ${chat_id}] ${errorMessage(e)}`));
   }
 }
