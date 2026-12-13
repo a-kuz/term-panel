@@ -125,6 +125,7 @@ async function showImage(id: string, s: Stream, image: Image): Promise<void> {
 }
 
 export const activeStreams = () => [...streams.keys()];
+export const discardStream = (id: string) => streams.delete(id);
 
 // Со звуком уходит только последнее сообщение хода (notify), остальные — без уведомления.
 export async function flush(id: string, final: boolean, notify = final): Promise<void> {

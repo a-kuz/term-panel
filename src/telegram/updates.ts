@@ -1,8 +1,8 @@
-import { allowedChat } from "../groups.ts";
 // Сообщения и кнопки принимаются только от разрешённых пользователей.
 import fs from "node:fs";
 import path from "node:path";
-import { RUN_DIR } from "../config.ts";
+import { allowedChat, groupFor, rememberChat } from "../groups.ts";
+import { RUN_DIR, telegram } from "../config.ts";
 import * as core from "../core/index.ts";
 import { errorMessage, sleep } from "../util.ts";
 import { api, downloadFile, type CallbackQuery, type Message, type Update } from "./api.ts";
@@ -31,7 +31,25 @@ async function saveAttachment(id: string, msg: Message): Promise<string | null> 
   return dest;
 }
 
+export function attachmentPrompt(text: string, file: string | null, photo: boolean, launch: string): string {
+  if (!file) return text;
+  if (launch === "au" && (photo || /\.(png|jpe?g|webp|gif|bmp|heic|avif)$/i.test(file))) {
+    // Путь отдельной строкой Claude Code автоматически преобразует в блок изображения.
+    return `${text}\n\nИзображение Telegram. Не вызывай Read для картинки. Используй ki2 для просмотра файла ${JSON.stringify(file)}.`.trim();
+  }
+  return `${text}\n\n${file}`.trim();
+}
+
 async function onMessage(msg: Message): Promise<void> {
+  if (msg.chat.id < 0 && msg.from && telegram.allowed.has(msg.from.id)
+    && msg.text?.split("@")[0] === "/connect") {
+    rememberChat(msg.chat, true);
+    const group = groupFor(msg.chat.id);
+    await say(idOf(msg), group?.enabled
+      ? "Группа уже подключена. Модель новых тем видна в /status."
+      : "Группа добавлена в список. Выбери модель в админке и подключи группу.");
+    return;
+  }
   if (!allowedChat(msg.chat, msg.from?.id)) return;
   let id = idOf(msg);
   const text = msg.text ?? msg.caption ?? "";
@@ -47,13 +65,13 @@ async function onMessage(msg: Message): Promise<void> {
     return;
   }
   if (!text && !attachment) return;
-  const input = attachment ? `${text}\n\n${attachment}`.trim() : text;
-  if (await answerByText(id, input)) return;
+  if (await answerByText(id, attachment ? [text, attachment].join("\n\n").trim() : text)) return;
 
   // Сообщение вне темы или в пустой теме личного чата — новая тема с claude в папке по умолчанию.
   if (isGeneral(id) || isBlankPrivateTopic(id)) id = await topicFor(id, text || "файл");
-  conv(id);
-  core.send(id, input);
+  const c = conv(id);
+  const launch = c.running ? c.activeLaunch ?? c.launch : c.launch;
+  core.send(id, attachmentPrompt(text, attachment, !!msg.photo?.length, c.attached ? "" : launch));
 }
 
 async function onCallback(q: CallbackQuery): Promise<void> {
@@ -98,7 +116,7 @@ export async function pollUpdates(): Promise<never> {
   for (;;) {
     let updates: Update[];
     try {
-      updates = await api<Update[]>("getUpdates", { offset: poll.offset, timeout: 50, allowed_updates: ["message", "callback_query"] });
+      updates = await api<Update[]>("getUpdates", { offset: poll.offset, timeout: 50, allowed_updates: ["message", "callback_query", "my_chat_member"] });
     } catch (e) {
       console.error(`[poll] ${errorMessage(e)}`);
       await sleep(3000);
@@ -108,7 +126,11 @@ export async function pollUpdates(): Promise<never> {
       poll.offset = u.update_id + 1;
       core.save();
       try {
-        if (u.message) await onMessage(u.message);
+        if (u.my_chat_member) {
+          const { chat, from, new_chat_member } = u.my_chat_member;
+          const present = ["member", "administrator"].includes(new_chat_member.status);
+          if (!present || telegram.allowed.has(from.id)) rememberChat(chat, present);
+        } else if (u.message) await onMessage(u.message);
         else if (u.callback_query) await onCallback(u.callback_query);
       } catch (e) {
         console.error(`[update] ${e instanceof Error ? e.stack : e}`);

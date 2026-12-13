@@ -13,6 +13,8 @@ export interface Attachment {
 export interface Conversation {
   cwd: string;
   launch: string;
+  activeLaunch?: string;
+  customLaunch?: boolean;
   verbose: boolean;
   running: boolean;
   // tmux-сессия, которую создаёт бот.

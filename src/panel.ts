@@ -5,17 +5,23 @@ import http from "node:http";
 import path from "node:path";
 import { PANEL_PORT, ROOT } from "./config.ts";
 import { errorMessage } from "./util.ts";
+import { adminPath, adminUrl, handleAdmin } from "./panel/groups.ts";
 import { handleApi, send } from "./panel/api.ts";
 import { loadPanelConfig, panelUrl, rotatePrefix } from "./panel/config.ts";
 import { proxyHttp, proxyUpgrade, startTtyd, stopTtyd } from "./panel/ttyd.ts";
 
 const command = process.argv[2];
+if (command === "admin-link") {
+  console.log(adminUrl());
+  process.exit(0);
+}
 if (command === "new-link" || command === "link") {
   const cfg = command === "new-link" ? rotatePrefix() : loadPanelConfig();
   console.log(panelUrl(cfg.prefix));
   process.exit(0);
 }
 
+const ADMIN = adminPath();
 const BASE = `/${loadPanelConfig().prefix}`;
 
 const STATIC: Record<string, [file: string, type: string, cache?: string]> = {
@@ -47,6 +53,12 @@ function sameOrigin(req: http.IncomingMessage): boolean {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://local");
   try {
+    if (url.pathname === ADMIN && req.method === "GET") return send(res, 308, "", { location: ADMIN + "/" });
+    if (url.pathname.startsWith(ADMIN + "/")) {
+      url.pathname = url.pathname.slice(ADMIN.length);
+      if (!sameOrigin(req)) return send(res, 403, { error: "bad origin" });
+      return await handleAdmin(req, res, url.pathname);
+    }
     // Любой путь вне префикса отвечает одинаковым 404.
     if (url.pathname === BASE && req.method === "GET") return send(res, 308, "", { location: `${BASE}/` });
     if (!url.pathname.startsWith(`${BASE}/`)) return send(res, 404, "not found");

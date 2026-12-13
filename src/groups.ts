@@ -3,21 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_LAUNCH, RUN_DIR, telegram } from "./config.ts";
 
-export interface Profile {
-  id: string;
-  name: string;
-  launch: string;
-  engine: "claude" | "codex" | "pi";
-}
-
-export const profiles: Profile[] = [
-  { id: "default", name: "Claude", launch: DEFAULT_LAUNCH, engine: "claude" },
-  { id: "au", name: "Warlock", launch: "au", engine: "claude" },
-  { id: "ki", name: "Kimi · ki", launch: "ki", engine: "claude" },
-  { id: "ki2", name: "Kimi · ki2", launch: "ki2", engine: "claude" },
-  { id: "hui", name: "Huihui Qwen", launch: "hui", engine: "claude" },
-  { id: "neon-gemini", name: "Gemini Neon", launch: "neon-gemini", engine: "claude" },
+export const profiles = [
+  { id: "default", name: "Claude", launch: DEFAULT_LAUNCH, provider: "Anthropic" },
+  { id: "au", name: "Warlock", launch: "au", provider: "AUDN" },
+  { id: "ki", name: "Kimi · ki", launch: "ki", provider: "Moonshot" },
+  { id: "ki2", name: "Kimi · ki2", launch: "ki2", provider: "Moonshot" },
+  { id: "codex", name: "Codex", launch: "codex", provider: "OpenAI" },
+  { id: "hui", name: "Huihui Qwen", launch: "hui", provider: "Huihui" },
+  { id: "neon-gemini", name: "Gemini Neon", launch: "neon-gemini", provider: "Google" },
 ];
+
+export const getProfile = (id: string) => profiles.find(p => p.id === id);
+export const launchName = (launch: string) => profiles.find(p => p.launch === launch)?.name ?? "AI";
 
 export interface Group {
   chatId: number;
@@ -28,9 +25,6 @@ export interface Group {
 }
 
 export const groupFile = path.join(RUN_DIR, "telegram-groups.json");
-
-export const getProfile = (id: string) => profiles.find((p) => p.id === id);
-export const launchName = (launch: string) => profiles.find((p) => p.launch === launch)?.name ?? "AI";
 
 export function validChatId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value < 0;
@@ -68,4 +62,43 @@ export function allowedChat(chat: { id: number; type: string }, userId?: number)
   if (!userId || !telegram.allowed.has(userId)) return false;
   if (chat.type === "private") return chat.id === userId;
   return (chat.type === "supergroup" || chat.type === "group") && groupFor(chat.id)?.enabled === true;
+}
+
+export function saveGroups(groups: Group[], file = groupFile): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = file + "." + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify(groups, null, 2) + "\n", { mode: 0o600 });
+  try {
+    readGroups(tmp);
+    fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+export type Candidate = Pick<Group, "chatId" | "title" | "forum">;
+const inbox = path.join(RUN_DIR, "group-inbox");
+
+export function rememberChat(chat: { id: number; title?: string; is_forum?: boolean }, present: boolean): void {
+  if (!validChatId(chat.id)) return;
+  const file = path.join(inbox, chat.id + ".json");
+  if (!present) {
+    fs.rmSync(file, { force: true });
+    return;
+  }
+  fs.mkdirSync(inbox, { recursive: true, mode: 0o700 });
+  const item: Candidate = { chatId: chat.id, title: chat.title || String(chat.id), forum: !!chat.is_forum };
+  fs.writeFileSync(file + ".tmp", JSON.stringify(item), { mode: 0o600 });
+  fs.renameSync(file + ".tmp", file);
+}
+
+export function candidates(groups: Group[]): Candidate[] {
+  if (!fs.existsSync(inbox)) return [];
+  const found: Candidate[] = [];
+  for (const f of fs.readdirSync(inbox)) {
+    if (!f.endsWith(".json")) continue;
+    const chat: Candidate = JSON.parse(fs.readFileSync(path.join(inbox, f), "utf8"));
+    if (!groups.some(g => g.chatId === chat.chatId)) found.push(chat);
+  }
+  return found;
 }

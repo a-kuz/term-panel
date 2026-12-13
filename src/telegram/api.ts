@@ -4,6 +4,8 @@ import { sleep } from "../util.ts";
 
 export interface Chat {
   id: number;
+  title?: string;
+  is_forum?: boolean;
   type: string;
 }
 
@@ -38,6 +40,7 @@ export interface CallbackQuery {
 export interface Update {
   update_id: number;
   message?: Message;
+  my_chat_member?: { chat: Chat; from: { id: number }; new_chat_member: { status: string } };
   callback_query?: CallbackQuery;
 }
 

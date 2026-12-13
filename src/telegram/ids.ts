@@ -1,4 +1,5 @@
 // id разговора Telegram — «<chat>_<thread>»; thread 0 — общий чат без темы (General).
+import { groupFor } from "../groups.ts";
 import { telegram } from "../config.ts";
 import type { Message } from "./api.ts";
 
@@ -14,7 +15,10 @@ export function parseId(id: string): { chat: number; thread: number } {
   return { chat: Number(m[1]), thread: Number(m[2]) };
 }
 
-export const isGeneral = (id: string) => parseId(id).thread === 0;
+export function isGeneral(id: string): boolean {
+  const { chat, thread } = parseId(id);
+  return thread === 0 && groupFor(chat)?.forum !== false;
+}
 export const isPrivate = (id: string) => parseId(id).chat > 0;
 
 // chat_id и message_thread_id для методов Bot API.
@@ -27,7 +31,7 @@ export function where(id: string): { chat_id: number; message_thread_id?: number
 export const idOf = (message: Message) =>
   makeId(message.chat.id, message.is_topic_message || message.chat.type === "private" ? message.message_thread_id : 0);
 
-// Сессии тем группы — cc-<thread> (их видит веб-панель), личных чатов — cc-u<chat>_<thread>.
+// У основной группы короткие имена, в остальных чатах id чата исключает пересечения номеров тем.
 export function tmuxName(id: string): string {
   const { chat, thread } = parseId(id);
   return chat === telegram.chatId ? `cc-${thread}` : `cc-u${chat}_${thread}`;

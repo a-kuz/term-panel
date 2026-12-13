@@ -7,6 +7,7 @@ export const HOOKS_LOG = path.join(RUN_DIR, "hooks.log");
 
 export interface HookEvent {
   hook_event_name: string;
+  codex?: boolean;
   session_id?: string;
   transcript_path?: string;
   cwd?: string;

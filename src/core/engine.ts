@@ -14,6 +14,8 @@ import { askQuestion, clearAnswers } from "./questions.ts";
 function onHook(id: string, ev: HookEvent): void {
   const c = conversations[id];
   if (!c) return;
+  if (ev.codex && (!c.running || c.activeLaunch !== "codex" || ev.session_id !== c.claudeSession)) return;
+  if (!ev.codex && c.activeLaunch === "codex" && !c.attached) return;
   const l = live(id);
   if (ev.transcript_path && ev.transcript_path !== c.transcript) {
     c.transcript = ev.transcript_path;
@@ -30,6 +32,15 @@ function onHook(id: string, ev: HookEvent): void {
       if (pending.length) setTimeout(() => deliver(id, pending.join("\n")), 800);
       break;
     }
+    case "CodexMessage":
+      if (ev.message) emit({ type: "block", id, block: { kind: "text", markdown: ev.message } });
+      break;
+    case "CodexTitle":
+      if (ev.message) {
+        c.title = ev.message;
+        emit({ type: "title", id, title: ev.message });
+      }
+      break;
     case "UserPromptSubmit":
       beginTurn(id);
       break;

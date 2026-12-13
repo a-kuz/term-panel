@@ -1,5 +1,5 @@
-import { groupFor, launchName, readGroups } from "../groups.ts";
 // Канал Telegram: тема форум-группы или лички с ботом — отдельный разговор с claude.
+import { groupFor, launchName, readGroups } from "../groups.ts";
 import { telegram } from "../config.ts";
 import * as core from "../core/index.ts";
 import { errorMessage, shortHome, sleep } from "../util.ts";
@@ -7,7 +7,7 @@ import { api } from "./api.ts";
 import { BOT_COMMANDS } from "./commands.ts";
 import { code, esc } from "./html.ts";
 import { isPrivate, isTelegramId, parseId } from "./ids.ts";
-import { activeStreams, flush, onBlock, onTurnStart, sendBlockImages, sendBlockPdf } from "./output.ts";
+import { activeStreams, discardStream, flush, onBlock, onTurnStart, sendBlockImages, sendBlockPdf } from "./output.ts";
 import { announceReady, announceStart } from "./notices.ts";
 import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
@@ -35,7 +35,11 @@ const flushNow = (id: string) => serial(id, () => flush(id, !core.turnState(id).
 function onEvent(e: core.CoreEvent): void {
   if (!isTelegramId(e.id)) return;
   const { id } = e;
-  if (!isPrivate(id) && !groupFor(parseId(id).chat)?.enabled) return;
+  if (!isPrivate(id) && !groupFor(parseId(id).chat)?.enabled) {
+    discardStream(id);
+    if (e.type === "files") core.filesSent(e.requestId, "Группа отключена");
+    return;
+  }
   const name = () => launchName(core.conversation(id)?.launch ?? "");
   switch (e.type) {
     case "ready":
@@ -109,13 +113,17 @@ function onEvent(e: core.CoreEvent): void {
 
 // Черновики обновляются и без новых блоков: в них строка статуса claude.
 function tickDrafts(): void {
-  for (const id of activeStreams()) if (!chains.has(id)) flushNow(id);
+  for (const id of activeStreams()) {
+    if (!isPrivate(id) && !groupFor(parseId(id).chat)?.enabled) discardStream(id);
+    else if (!chains.has(id)) flushNow(id);
+  }
 }
 
 // В группе черновиков нет, ход виден по «печатает…»; Telegram гасит его через 5 секунд.
 function tickTyping(): void {
+  const enabled = new Set(readGroups().filter(g => g.enabled).map(g => g.chatId));
   for (const [id, c] of Object.entries(core.conversations)) {
-    if (!c.running || !isTelegramId(id) || isPrivate(id)) continue;
+    if (!c.running || !isTelegramId(id) || isPrivate(id) || !enabled.has(parseId(id).chat)) continue;
     const { busy, since } = core.turnState(id);
     if (busy && Date.now() - since < 30 * 60_000) void typing(id);
   }
@@ -129,8 +137,19 @@ export async function startTelegram(): Promise<void> {
   core.subscribe(onEvent);
   setInterval(tickDrafts, 1000);
   setInterval(tickTyping, 4500);
-  const commands = BOT_COMMANDS.map(([command, description]) => ({ command, description }));
-  for (const chat_id of [...telegram.allowed, ...readGroups().filter(g => g.enabled).map(g => g.chatId)]) {
-    await api("setMyCommands", { commands, scope: { type: "chat", chat_id } }).catch((e) => console.error(`[commands ${chat_id}] ${errorMessage(e)}`));
-  }
+  const configured = new Set<number>();
+  const updateCommands = () => {
+    const groups = readGroups().filter(g => g.enabled).map(g => g.chatId);
+    for (const chat_id of [...telegram.allowed, ...groups]) {
+      if (configured.has(chat_id)) continue;
+      configured.add(chat_id);
+      const commands = BOT_COMMANDS.map(([command, description]) => ({ command, description }));
+      void api("setMyCommands", { commands, scope: { type: "chat", chat_id } }).catch(e => {
+        configured.delete(chat_id);
+        console.error(`[commands ${chat_id}] ${errorMessage(e)}`);
+      });
+    }
+  };
+  updateCommands();
+  setInterval(updateCommands, 60_000);
 }

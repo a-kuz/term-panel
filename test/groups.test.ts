@@ -3,8 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { allowedChat, getProfile, readGroups, validChatId } from "../src/groups.ts";
+import { allowedChat, getProfile, profiles, readGroups, saveGroups, validChatId } from "../src/groups.ts";
 import { makeId, tmuxName } from "../src/telegram/ids.ts";
+import { changeGroup, chatRef } from "../src/panel/groups.ts";
+import { codexArgs } from "../src/core/codex.ts";
+import { attachmentPrompt } from "../src/telegram/updates.ts";
 
 test("у тем с одинаковым номером в разных группах разные терминалы", () => {
   const a = makeId(-1000000000011, 123);
@@ -32,4 +35,55 @@ test("группы читаются с диска при смене привяз
     fs.writeFileSync(f, JSON.stringify(data));
     assert.throws(() => readGroups(f));
   }
+});
+
+
+test("адреса Telegram разбираются без потери цифр", () => {
+  assert.equal(chatRef("https://t.me/c/1234567890/3/8?single"), -1001234567890);
+  assert.equal(chatRef(" -1001234567890 "), -1001234567890);
+  assert.equal(chatRef("https://t.me/example_group/22"), "@example_group");
+  assert.equal(chatRef("@example_group"), "@example_group");
+  for (const ref of ["", "21888", "https://t.me/+token", "https://other.invalid/c/321/42", "-9.1"]) {
+    assert.throws(() => chatRef(ref));
+  }
+});
+
+test("привязка, смена профиля, пауза, проверка прав и отключение сохраняются независимо", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tg-groups-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "groups.json");
+  const original = { chatId: -101, title: "First", profile: "default", enabled: true };
+  saveGroups([original], file);
+  const target = { action: "save", chatId: -102, profile: "au", enabled: true };
+  const lookup = async (id: string) => ({ chatId: Number(id), title: "Second", forum: false });
+  await changeGroup(target, file, lookup);
+  assert.equal(readGroups(file)[1].forum, false);
+  for (const p of profiles) {
+    await changeGroup({ ...target, profile: p.id }, file, lookup);
+    assert.deepEqual(readGroups(file)[0], original);
+    assert.equal(readGroups(file)[1].profile, p.id);
+  }
+  await assert.rejects(changeGroup({ ...target, profile: "sh -c whoami" }, file, lookup));
+  await changeGroup({ ...target, enabled: false }, file, lookup);
+  await assert.rejects(changeGroup(target, file, async () => { throw new Error("нет прав"); }));
+  assert.equal(readGroups(file)[1].enabled, false);
+  await changeGroup(target, file, lookup);
+  await changeGroup({ action: "remove", chatId: -102 }, file, lookup);
+  assert.deepEqual(readGroups(file), [original]);
+});
+
+test("Codex получает сообщение через stdin и продолжает свой thread", () => {
+  assert.deepEqual(codexArgs(null).slice(-1), ["-"]);
+  assert.deepEqual(codexArgs("thread-id").slice(-3), ["resume", "thread-id", "-"]);
+  assert.ok(codexArgs(null).includes("--json"));
+  assert.ok(!codexArgs(null).includes("--plugin-dir"));
+});
+
+test("фото Warlock получает запрет Read, обычные файлы и другие профили остаются как есть", () => {
+  const s = attachmentPrompt("что тут?", "/a.jpg", true, "au");
+  assert.ok(s.includes("что тут?") && s.includes("Не вызывай Read") && s.includes("ki2"));
+  assert.ok(attachmentPrompt("", "/a.JPEG", false, "au").includes("ki2"));
+  assert.equal(attachmentPrompt("", "/a.jpg", true, "ki2"), "/a.jpg");
+  assert.equal(attachmentPrompt("проверь", "/a.ts", false, "au"), "проверь\n\n/a.ts");
+  assert.equal(attachmentPrompt("тест", null, false, "au"), "тест");
 });

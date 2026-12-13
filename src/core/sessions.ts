@@ -1,6 +1,7 @@
 // claude в tmux: запуск, остановка, подключение чужого, ввод и экран.
 import crypto from "node:crypto";
-import { PLUGIN_DIR, SHELL, TMUX_HEIGHT, TMUX_WIDTH } from "../config.ts";
+import { codexInput } from "./codex.ts";
+import { ROOT, PLUGIN_DIR, SHELL, TMUX_HEIGHT, TMUX_WIDTH } from "../config.ts";
 import { capture, hasSession, killSession, paste, sendKeys, sessionTarget, tmux } from "../tmux.ts";
 import { errorMessage, fileSize, isDir, shq } from "../util.ts";
 import { conversation, save, type Conversation } from "./store.ts";
@@ -34,6 +35,7 @@ export async function isAlive(id: string): Promise<boolean> {
 export async function stop(id: string): Promise<void> {
   const c = get(id);
   c.running = false;
+  clearTimeout(live(id).readyTimer);
   endTurn(id);
   if (c.attached) delete c.attached;
   else if (await hasSession(c.tmux)) await killSession(c.tmux);
@@ -46,6 +48,7 @@ export async function start(id: string, mode: StartMode = {}): Promise<void> {
   const c = get(id);
   if (!isDir(c.cwd)) throw new Error(`папки ${c.cwd} нет`);
   await stop(id);
+  const codex = c.launch === "codex";
   let flag;
   if (mode.resume) flag = `--resume ${shq(mode.resume)}`;
   else if (mode.continue) flag = "--continue";
@@ -53,10 +56,15 @@ export async function start(id: string, mode: StartMode = {}): Promise<void> {
     c.claudeSession = crypto.randomUUID();
     flag = `--session-id ${c.claudeSession}`;
   }
-  const inner = `unset ${UNSET_VARS}; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1; cd ${shq(c.cwd)} && ${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${flag}`;
+  if (codex && mode.resume) c.claudeSession = mode.resume;
+  const cmd = codex
+    ? `exec ${shq(process.execPath)} ${shq(ROOT + "/src/core/codex.ts")} ${shq(c.claudeSession!)}`
+    : `${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${flag}`;
+  const inner = `unset ${UNSET_VARS}; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1; cd ${shq(c.cwd)} && ${cmd}`;
   await tmux(["new-session", "-d", "-s", c.tmux, "-x", TMUX_WIDTH, "-y", TMUX_HEIGHT, "-c", c.cwd,
     "-e", `CCBOT_CONV=${id}`, "-e", `CCBOT_HOOKS=${HOOKS_LOG}`, "-e", `CCBOT_ANSWERS=${ANSWERS_DIR}`, SHELL, "-ilc", inner]);
   c.running = true;
+  c.activeLaunch = c.launch;
   c.transcript = null;
   save();
   const l = live(id);
@@ -70,13 +78,16 @@ export async function start(id: string, mode: StartMode = {}): Promise<void> {
 // Перезапуск с тем же разговором, если он уже записан на диск.
 export function restart(id: string): Promise<void> {
   const c = get(id);
-  return start(id, c.claudeSession && c.transcript ? { resume: c.claudeSession } : {});
+  const codex = c.launch === "codex";
+  const resumable = codex ? c.activeLaunch === "codex" : c.activeLaunch !== "codex" && !!c.transcript;
+  return start(id, c.claudeSession && resumable ? { resume: c.claudeSession } : {});
 }
 
 export async function attach(id: string, claude: RunningClaude): Promise<void> {
   const c = get(id);
   if (c.running) await stop(id);
   Object.assign(c, {
+    activeLaunch: "claude",
     attached: { tmux: claude.tmuxSession, pane: claude.pane, pid: claude.pid },
     cwd: claude.cwd,
     running: true,
@@ -94,7 +105,10 @@ export function deliver(id: string, text: string): void {
     l.pending.push(text);
     return;
   }
-  paste(paneTarget(get(id)), text).catch((e) => emit({ type: "error", id, message: errorMessage(e) }));
+  const c = get(id);
+  const delivery = c.activeLaunch === "codex" && !c.attached
+    ? codexInput(c.claudeSession!, text) : paste(paneTarget(c), text);
+  delivery.catch((e) => emit({ type: "error", id, message: errorMessage(e) }));
 }
 
 // Подряд пришедшие куски склеиваются в один ввод: длинный текст мессенджеры режут на несколько сообщений.
@@ -120,7 +134,13 @@ export function send(id: string, text: string): void {
   }, 700);
 }
 
-export const pressKeys = (id: string, keys: string[]) => sendKeys(paneTarget(get(id)), keys);
+export function pressKeys(id: string, keys: string[]): Promise<unknown> {
+  const c = get(id);
+  if (!c.attached && c.activeLaunch === "codex" && ["Escape", "C-c"].includes(keys[0])) {
+    return codexInput(c.claudeSession!, null);
+  }
+  return sendKeys(paneTarget(c), keys);
+}
 
 // Экран терминала или null, если сессии нет.
 export async function screen(id: string, lines?: number): Promise<string | null> {

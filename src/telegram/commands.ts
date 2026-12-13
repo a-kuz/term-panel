@@ -1,5 +1,5 @@
-import { launchForChat, launchName } from "../groups.ts";
 import path from "node:path";
+import { getProfile, launchForChat, launchName } from "../groups.ts";
 import { DEFAULT_CWD, WS_DIR } from "../config.ts";
 import * as core from "../core/index.ts";
 import { panelLink } from "../panel/config.ts";
@@ -12,15 +12,15 @@ import { announceStart } from "./notices.ts";
 import { say, typing } from "./send.ts";
 import { changeDir, conv, openTopic, resumeInto } from "./topics.ts";
 
-const HELP = `<b>Claude Code через Telegram</b>
-Каждая тема — отдельный claude в tmux. Текст в теме уходит в claude, ответы приходят сюда.
+const HELP = `<b>ИИ через Telegram</b>
+Каждая тема — отдельный разговор в tmux. Модель для новых тем выбирается в админке.
 
 /new — новая тема: папка из ~/ws кнопками, или <code>/new имя [папка]</code>
 /attach — подключить уже запущенный claude из tmux
 /resume — продолжить прошлый разговор (в теме — по её папке, <code>/resume all</code> — все)
-/open [папка] — запустить claude в этой теме
-/cd [папка] — сменить папку темы, без аргумента — выбор кнопками (claude перезапустится)
-/launch команда — чем запускать (claude, ki, claude --model opus)
+/open [папка] — начать новый разговор в этой теме
+/cd [папка] — сменить папку темы, без аргумента — выбор кнопками (новый разговор)
+/launch профиль — запуск темы (au, ki, ki2, codex, claude). /launch default вернёт профиль группы
 /stop · /restart — остановить · перезапустить с тем же разговором
 /screen — экран терминала с кнопками
 /esc · /enter · /keys C-c — клавиши в терминал
@@ -28,19 +28,19 @@ const HELP = `<b>Claude Code через Telegram</b>
 /status · /term — состояние (в General — все темы) · ссылка на терминал
 /usage — лимиты подписки Claude, работает и в General
 
-Прочие /команды (/clear, /compact, /model, /effort, /context…) уходят в claude, «_» в имени становится «-»: /add_dir → /add-dir.`;
+Codex поддерживает /clear и продолжение по /restart. Команды Claude Code (/compact, /model, /effort, /context…) уходят в Claude, «_» в имени становится «-»: /add_dir → /add-dir.`;
 
 export const BOT_COMMANDS: [string, string][] = [
-  ["new", "Новая тема с claude, выбор папки"],
+  ["new", "Новая тема, выбор папки"],
   ["resume", "Продолжить прошлый разговор"],
   ["attach", "Подключить запущенный claude из tmux"],
-  ["open", "Запустить claude в этой теме"],
+  ["open", "Начать новый разговор в теме"],
   ["cd", "Сменить папку темы"],
-  ["launch", "Команда запуска: claude, ki…"],
-  ["stop", "Остановить claude"],
+  ["launch", "Профиль или команда запуска"],
+  ["stop", "Остановить сессию"],
   ["restart", "Перезапустить с тем же разговором"],
   ["screen", "Экран терминала"],
-  ["esc", "Esc — прервать claude"],
+  ["esc", "Esc — прервать ответ"],
   ["enter", "Enter"],
   ["keys", "Клавиши tmux: /keys C-c"],
   ["verbose", "Показывать вызовы инструментов"],
@@ -48,7 +48,7 @@ export const BOT_COMMANDS: [string, string][] = [
   ["status", "Состояние темы, в General — все темы"],
   ["usage", "Лимиты подписки Claude"],
   ["term", "Ссылка на веб-терминал"],
-  ["clear", "claude: новый разговор"],
+  ["clear", "Новый разговор"],
   ["compact", "claude: сжать контекст"],
   ["context", "claude: что занимает контекст"],
   ["model", "claude: сменить модель"],
@@ -143,6 +143,8 @@ const ANYWHERE: Record<string, Handler> = {
   },
 
   async resume(id, args) {
+    const launch = isGeneral(id) ? launchForChat(parseId(id).chat) : conv(id).launch;
+    if (launch === "codex") return say(id, "Чтобы продолжить Codex, напишите в прежней теме или используйте /restart.");
     if (!args || args === "all") return sendResumeList(id, args === "all");
     const meta = core.findSession(args);
     if (!meta) return say(id, "⚠️ Разговор не найден");
@@ -162,6 +164,7 @@ const IN_TOPIC: Record<string, TopicHandler> = {
       if (!isDir(cwd)) return noDir(id, cwd);
       c.cwd = cwd;
     }
+    if (!c.customLaunch) c.launch = launchForChat(parseId(id).chat);
     await core.start(id);
     return announceStart(id, `▶️ Запускаю ${launchName(c.launch)} в ${code(shortHome(c.cwd))}`);
   },
@@ -174,9 +177,11 @@ const IN_TOPIC: Record<string, TopicHandler> = {
 
   async launch(id, args, c) {
     if (!args) return say(id, `Запуск: ${code(c.launch)}`);
-    c.launch = args;
+    if (args === "k2") args = "ki2";
+    c.customLaunch = args !== "default";
+    c.launch = c.customLaunch ? (getProfile(args)?.launch ?? args) : launchForChat(parseId(id).chat);
     core.save();
-    return say(id, `Запуск: ${code(args)}. Применится при следующем старте (/restart).`);
+    return say(id, `Запуск: ${code(c.launch)}. Применится при следующем старте (/restart).`);
   },
 
   async stop(id, _args, c) {
@@ -235,6 +240,11 @@ export async function onCommand(id: string, cmd: string, args: string): Promise<
   const c = conv(id);
   if (Object.hasOwn(IN_TOPIC, cmd)) {
     await IN_TOPIC[cmd](id, args, c);
+    return;
+  }
+  if ((c.running ? c.activeLaunch ?? c.launch : c.launch) === "codex" && !c.attached) {
+    if (cmd === "clear") core.send(id, "/clear");
+    else await say(id, "В этой теме работает Codex. Доступны /clear, /restart, /stop и /status.");
     return;
   }
   // Остальное — команда самого claude; меню вроде /model видно только на экране.

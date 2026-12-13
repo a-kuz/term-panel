@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10141c">
+  <meta name="referrer" content="no-referrer">
+  <title>Группы Telegram · Term Panel</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="admin.css">
+  <script defer src="admin.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <div class="brand"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#418af9"/><path d="m8 10 6 6-6 6m9 0h7" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Term Panel</div>
+    <a id="bot" rel="noreferrer" target="_blank"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M21.5 3.6 18.3 20c-.2 1.1-.9 1.3-1.8.8L11 16.7l-2.7 2.6c-.3.3-.5.5-1 .5l.4-5.7L18 4.9c.4-.4-.1-.6-.6-.3L4.8 12.5.7 11.2c-1.2-.4-1.2-1.2.3-1.8L20 2.1c.9-.3 1.7.2 1.5 1.5Z"/></svg><span>Telegram</span></a>
+  </div></header>
+  <main class="wrap">
+    <div class="heading"><div><h1>Группы Telegram</h1><p id="subtitle">Загружаю группы…</p></div>
+      <button class="primary" id="add" disabled>＋ Подключить группу</button>
+    </div>
+    <div id="error" role="alert" hidden></div>
+    <section id="groups" aria-label="Подключённые группы"></section>
+    <div id="empty" hidden><h2>Подключите первую группу</h2><p>Добавьте бота в Telegram и выберите, кто будет отвечать.</p></div>
+    <div class="note"><span class="info">i</span><p>Выбор действует для новых тем. Чтобы начать заново с выбранным ИИ в существующей теме, отправьте <code>/open</code>. Пауза отключает обмен сообщениями, сессии в терминале сохраняются.</p></div>
+    <section class="catalog"><div class="row"><h2>Профили ИИ</h2><button class="quiet" id="reload">↻ Обновить</button></div><div id="profiles"></div></section>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="row"><h2 id="modal-title">Подключить группу</h2><button id="close" class="icon" aria-label="Закрыть">×</button></div>
+    <div id="connect">
+      <p>Добавьте бота в группу администратором. Если в группе есть темы, разрешите боту управлять ими.</p>
+      <a id="invite" class="cta" target="_blank" rel="noreferrer">Добавить бота в Telegram ↗</a>
+      <div id="suggestions"></div>
+      <form id="lookup">
+        <label for="ref">Ссылка на сообщение, @имя или ID группы</label>
+        <div class="field"><input id="ref" autocomplete="off" placeholder="https://t.me/c/… или -100…" required><button>Найти</button></div>
+      </form>
+      <p class="hint">Также можно отправить в группе <code>/connect</code> и нажать «Обновить список».</p>
+      <button id="sync" class="quiet">↻ Обновить список</button>
+    </div>
+    <form id="editor" hidden>
+      <div id="selected"></div>
+      <label for="profile">Кто будет отвечать</label>
+      <select id="profile" required></select>
+      <p id="detail" class="hint"></p>
+      <p id="scope" class="hint"></p>
+      <div class="actions"><button type="button" class="quiet" id="back">Назад</button><button id="save" class="primary">Подключить</button></div>
+    </form>
+    <div id="confirm" hidden>
+      <p id="confirm-note"></p>
+      <div class="actions"><button id="cancel">Отмена</button><button id="remove" class="danger">Отключить</button></div>
+    </div>
+    <p id="problem" role="alert" hidden></p>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

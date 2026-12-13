@@ -25,7 +25,7 @@ function screenHtml(text: string, title?: string): string {
 export async function sendScreen(id: string, title?: string, notify = false): Promise<void> {
   const text = await screen(id);
   if (text === null) {
-    await say(id, "Сессии нет. Напиши что-нибудь или /open, чтобы запустить claude.");
+    await say(id, "Сессии нет. Напиши сообщение или отправь /open.");
     return;
   }
   await say(id, screenHtml(text, title), { reply_markup: keyboard(id, text), notify });

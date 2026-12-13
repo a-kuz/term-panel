@@ -7,11 +7,19 @@ TypeScript без сборки: node 24 (путь в plist) запускает `
 `src/bot.ts` — бот @akuz_claude_laptop_bot (launchd `online.a-kuz.term-bot`, плист — `term-bot.plist`, лог `bot.log`). Плисты лежат в `~/Library/LaunchAgents`; после их правки нужен `launchctl bootout` + `bootstrap`, `kickstart` старый плист не перечитывает.
 Напрямую api.telegram.org недоступен: бот ходит через локальный прокси `127.0.0.1:8080` (gost), он задан в плисте (`HTTPS_PROXY` + `NODE_USE_ENV_PROXY=1`).
 
+## Группы Telegram
+
+- `node src/panel.ts admin-link` выводит отдельный закрытый URL для управления группами. Ключ в `run/admin.key`, доступ к этой странице даёт право менять привязки.
+- В `run/telegram-groups.json` хранятся ID групп, режим форума, профиль и флаг активности. Панель проверяет права бота при подключении и включении. Бот подхватывает изменения без перезапуска. Кандидаты появляются при добавлении бота или по команде `/connect` от пользователя из ALLOWED_USERS.
+- Профиль выбирается в новой теме либо через `/open`. Явный `/launch` закрепляет профиль темы, `/launch default` возвращает настройку группы. У группы без форума один разговор.
+- `au` запускает Warlock через Claude Code. Инструкция по картинкам находится в `~/.config/audn/vision.txt`. Для Codex в tmux работает `src/core/codex.ts`, он отправляет сообщения через `codex exec --json`, хранит ID треда в `run/cx-*.thread` и продолжает через `exec resume`.
+- Параметр HTTPS_PROXY задаёт прокси проверки групп в процессе панели. По умолчанию используется локальный gost.
+
 ## Бот
 
 - `src/core/` — claude в tmux, хуки, транскрипт, вопросы; наружу отдаёт события (`core/events.ts`). Каналы (`src/telegram/`, будущий веб-чат) работают только через `core/index.ts`; id разговора — строка, формат задаёт канал (Telegram: `<chat>_<thread>`).
 - Настройки в `bot.env` (не в git); значения из файла перекрывают переменные окружения: в `~/.config/secrets.env` есть свой `BOT_TOKEN`.
-- Состояние — `run/bot-state.json`: `conversations` и `channels`. tmux-сессия разговора записана в нём (`cc-<thread>` для группы, видна в панели; `cc-u<chat>_<thread>` для лички).
+- Состояние — `run/bot-state.json`: `conversations` и `channels`. tmux-сессия разговора записана в нём (`cc-<thread>` для основной группы, `cc-u<chat>_<thread>` для других групп и лички).
 - claude запускается через `$SHELL -ilc` (функция `claude` из `.zshrc` подставляет `--settings`), хуки бота подключаются `--plugin-dir cc-plugin`, а не `--settings`.
 - Хуки пишут `<id>\t<JSON>` в `run/hooks.log`; ответы бот читает из jsonl-транскрипта, где текст появляется целыми блоками, токенов по ходу нет ни там, ни на экране TUI.
 - AskUserQuestion: PreToolUse-хук `cc-plugin/ask.sh` ждёт файл `run/answers/<tool_use_id>.json` и выводит его (allow + `updatedInput.answers`); пустой файл — обычный диалог в терминале. После Esc хук убивается, а Stop не приходит.

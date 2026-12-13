@@ -66,6 +66,7 @@ export function runningClaude(pid: number): RunningClaude | null {
 export function runningClaudes(): RunningClaude[] {
   const taken = new Set(Object.values(conversations).flatMap((c) => [c.tmux, ...(c.running && c.attached ? [c.attached.tmux] : [])]));
   const out: RunningClaude[] = [];
+  if (!fs.existsSync(REGISTRY_DIR)) return out;
   for (const f of fs.readdirSync(REGISTRY_DIR)) {
     const m = f.match(/^(\d+)\.json$/);
     const s = m && runningClaude(Number(m[1]));
@@ -77,6 +78,7 @@ export function runningClaudes(): RunningClaude[] {
 // id разговоров claude, которые сейчас работают над ходом.
 export function busySessions(): Set<string> {
   const out = new Set<string>();
+  if (!fs.existsSync(REGISTRY_DIR)) return out;
   for (const f of fs.readdirSync(REGISTRY_DIR)) {
     if (!/^\d+\.json$/.test(f)) continue;
     try {

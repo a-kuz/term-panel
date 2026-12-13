@@ -24,7 +24,7 @@ export function send(res: http.ServerResponse, status: number, body: unknown, he
   res.end(isJson ? JSON.stringify(body) : body);
 }
 
-function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+export function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
