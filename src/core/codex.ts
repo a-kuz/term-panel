@@ -53,6 +53,15 @@ async function main(): Promise<void> {
         post("Новый диалог Codex.");
         return;
       }
+      const rename = text.trim() === "/rename";
+      if (text.startsWith("/rename ")) {
+        hook("CodexTitle", { message: text.slice(8).trim() });
+        return;
+      }
+      if (rename && !thread) {
+        post("Пока нет разговора для названия темы.");
+        return;
+      }
       console.log("\n› " + text);
       if (!thread) hook("CodexTitle", { message: text.split("\n")[0].slice(0, 76) });
       const child = spawn("codex", codexArgs(thread), { stdio: ["pipe", "pipe", "pipe"] });
@@ -63,9 +72,10 @@ async function main(): Promise<void> {
         child.on("close", resolve);
       });
       child.stdin.on("error", () => {});
-      child.stdin.end(text);
+      child.stdin.end(rename ? "Назови тему Telegram по текущему контексту нашего разговора. Ответь только коротким названием на языке разговора, одной строкой." : text);
       child.stderr.on("data", chunk => process.stderr.write(chunk));
       const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+      let title = "";
       for await (const line of lines) {
         let ev;
         try { ev = JSON.parse(line); } catch { continue; }
@@ -73,7 +83,8 @@ async function main(): Promise<void> {
           thread = String(ev.thread_id);
           fs.writeFileSync(threadPath, thread, { mode: 0o600 });
         } else if (ev.type === "item.completed" && ev.item?.type === "agent_message" && ev.item.text) {
-          post(ev.item.text);
+          if (rename) title = ev.item.text.trim();
+          else post(ev.item.text);
           replied = true;
         } else if (ev.type === "item.started" && ev.item?.command) {
           console.log("$ " + ev.item.command);
@@ -82,6 +93,7 @@ async function main(): Promise<void> {
         }
       }
       const code = await exit;
+      if (rename && code === 0 && title) hook("CodexTitle", { message: title });
       if (code !== 0 || !replied) post(child.killed ? "Ход прерван" : `⚠️ ${error || "Codex не вернул ответ. Проверьте /screen"}`);
     } finally {
       active = undefined;

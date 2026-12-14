@@ -53,6 +53,24 @@ function toBlock(rec: TranscriptRecord, b: ContentBlock): Block | null {
   return null;
 }
 
+export function transcriptTitle(lines: string[], previousCustom?: string): { custom?: string; title?: string } {
+  let custom = previousCustom;
+  let ai: string | undefined;
+  for (const line of lines) {
+    if (!line.includes('"custom-title"') && !line.includes('"ai-title"')) continue;
+    let rec: TranscriptRecord;
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (rec.isSidechain) continue;
+    if (rec.type === "custom-title" && rec.customTitle) custom = rec.customTitle;
+    if (rec.type === "ai-title" && rec.aiTitle) ai = rec.aiTitle;
+  }
+  return { custom, title: custom || ai };
+}
+
 export function readTranscript(id: string): void {
   const c = conversation(id);
   if (!c?.transcript) return;
@@ -60,7 +78,17 @@ export function readTranscript(id: string): void {
   if (size === null) return;
   if (c.pos === undefined || c.pos > size) c.pos = size;
   const { lines, pos } = readLines(c.transcript, c.pos);
-  if (pos === c.pos) return;
+  const initialize = c.titleTranscript !== c.transcript;
+  if (pos === c.pos && !(initialize && c.running)) return;
+  const titles = initialize
+    ? transcriptTitle(readLines(c.transcript, 0).lines)
+    : transcriptTitle(lines, c.customTitle);
+  c.titleTranscript = c.transcript;
+  c.customTitle = titles.custom;
+  if (titles.title && titles.title !== c.title) {
+    c.title = titles.title;
+    emit({ type: "title", id, title: titles.title });
+  }
   c.pos = pos;
   save();
   for (const line of lines) {
@@ -69,12 +97,6 @@ export function readTranscript(id: string): void {
       rec = JSON.parse(line);
     } catch {
       continue;
-    }
-    const title = rec.type === "custom-title" ? rec.customTitle : rec.type === "ai-title" ? rec.aiTitle : undefined;
-    if (title && title !== c.title) {
-      c.title = title;
-      save();
-      emit({ type: "title", id, title });
     }
     if (rec.isSidechain || !Array.isArray(rec.message?.content)) continue;
     for (const b of rec.message.content as ContentBlock[]) {

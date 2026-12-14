@@ -25,6 +25,8 @@ export interface Conversation {
   transcript?: string | null;
   // Название разговора из транскрипта claude.
   title?: string;
+  titleTranscript?: string;
+  customTitle?: string;
   // Сколько байт транскрипта уже прочитано.
   pos?: number;
 }

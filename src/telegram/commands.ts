@@ -22,6 +22,7 @@ const HELP = `<b>ИИ через Telegram</b>
 /cd [папка] — сменить папку темы, без аргумента — выбор кнопками (новый разговор)
 /launch профиль — запуск темы (au, ki, ki2, codex, claude). /launch default вернёт профиль группы
 /stop · /restart — остановить · перезапустить с тем же разговором
+/rename — агент назовёт тему по текущему разговору
 /screen — экран терминала с кнопками
 /esc · /enter · /keys C-c — клавиши в терминал
 /verbose — показывать ли вызовы инструментов
@@ -65,7 +66,7 @@ export const BOT_COMMANDS: [string, string][] = [
   ["memory", "claude: CLAUDE.md и память"],
   ["add_dir", "claude: добавить рабочую папку"],
   ["export", "claude: экспорт разговора"],
-  ["rename", "claude: переименовать разговор"],
+  ["rename", "Назвать тему по текущему разговору"],
   ["mcp", "claude: MCP-серверы"],
   ["permissions", "claude: правила разрешений"],
   ["skills", "claude: список скиллов"],
@@ -158,6 +159,10 @@ const ANYWHERE: Record<string, Handler> = {
 };
 
 const IN_TOPIC: Record<string, TopicHandler> = {
+  async rename(id, args) {
+    core.send(id, args ? `/rename ${args}` : "/rename");
+  },
+
   async open(id, args, c) {
     if (args) {
       const cwd = expandHome(args);
