@@ -103,8 +103,8 @@ const KEYS = [
 ];
 let current = null;
 
-async function api(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+async function api(method, url, body, signal) {
+  const res = await fetch(url, { method, signal, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
@@ -126,11 +126,38 @@ function ago(ms) {
 
 function shortPath(p) { return p ? p.replace(/^\/Users\/[^/]+/, "~") : ""; }
 
+function note(text) {
+  const el = document.createElement("div");
+  el.className = "muted";
+  el.style.cssText = "text-align:center;padding:20px";
+  el.textContent = text;
+  return el;
+}
+
+// Запрос через туннель занимает 2–4 с и иногда обрывается: список повторяет его сам, пока открыт.
+let loadId = 0;
 async function loadSessions() {
-  const { sessions } = await api("GET", "api/sessions");
+  const id = ++loadId;
   const root = $("sessions");
+  if (!root.querySelector(".session")) root.replaceChildren(note("Загружаю…"));
+  let sessions;
+  for (;;) {
+    try {
+      ({ sessions } = await api("GET", "api/sessions", undefined, AbortSignal.timeout(8000)));
+      if (id !== loadId) return;
+      break;
+    } catch (e) {
+      if (id !== loadId) return;
+      root.querySelector(".note")?.remove();
+      const failed = note(`Список не загрузился (${e.message}). Повторяю…`);
+      failed.classList.add("note");
+      if (root.querySelector(".session")) root.prepend(failed); else root.replaceChildren(failed);
+      await new Promise((done) => setTimeout(done, 1500));
+      if (id !== loadId || document.hidden || $("listView").classList.contains("hidden")) return;
+    }
+  }
   root.innerHTML = "";
-  if (!sessions.length) root.innerHTML = '<div class="muted" style="text-align:center;padding:20px">Сессий нет</div>';
+  if (!sessions.length) root.replaceChildren(note("Сессий нет"));
   for (const s of sessions) {
     const el = document.createElement("div");
     el.className = "session";
@@ -176,8 +203,8 @@ function openList() {
   current = null;
   history.replaceState(null, "", location.pathname);
   show("list");
-  loadSessions().catch(() => {});
-  loadDirs().catch(() => {});
+  loadSessions();
+  loadDirs().catch(() => setTimeout(() => { if (!current) loadDirs().catch(() => {}); }, 2000));
 }
 
 function openSession(name) {
@@ -371,7 +398,7 @@ $("screenCopy").onclick = async () => {
 
 // список обновляется при возврате в приложение
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !$("listView").classList.contains("hidden")) loadSessions().catch(() => {});
+  if (document.visibilityState === "visible" && !$("listView").classList.contains("hidden")) loadSessions();
 });
 
 function route() {
