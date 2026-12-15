@@ -93,7 +93,7 @@ export async function changeGroup(body: Record<string, unknown>, file?: string, 
   const groups = readGroups(file);
   const i = groups.findIndex(g => g.chatId === chatId);
   if (JSON.stringify(groups[i]) !== JSON.stringify(existing)) throw new Error("Настройки изменились. Обновите список.");
-  const group: Group = { chatId, title: verified.title, forum: verified.forum ?? true, profile, enabled };
+  const group: Group = { ...existing, chatId, title: verified.title, forum: verified.forum ?? true, profile, enabled };
   if (i < 0) groups.push(group);
   else groups[i] = group;
   saveGroups(groups, file);

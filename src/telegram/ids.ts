@@ -19,6 +19,11 @@ export function isGeneral(id: string): boolean {
   const { chat, thread } = parseId(id);
   return thread === 0 && groupFor(chat)?.forum !== false;
 }
+// General, в котором работает координатор группы.
+export function isCoordinator(id: string): boolean {
+  return isGeneral(id) && groupFor(parseId(id).chat)?.coordinator === true;
+}
+
 export const isPrivate = (id: string) => parseId(id).chat > 0;
 
 // chat_id и message_thread_id для методов Bot API.

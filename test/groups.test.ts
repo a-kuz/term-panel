@@ -7,6 +7,7 @@ import { allowedChat, getProfile, profiles, readGroups, saveGroups, validChatId 
 import { makeId, tmuxName } from "../src/telegram/ids.ts";
 import { changeGroup, chatRef } from "../src/panel/groups.ts";
 import { codexArgs } from "../src/core/codex.ts";
+import { parseNew } from "../src/telegram/commands.ts";
 import { attachmentPrompt } from "../src/telegram/updates.ts";
 
 test("у тем с одинаковым номером в разных группах разные терминалы", () => {
@@ -68,6 +69,11 @@ test("привязка, смена профиля, пауза, проверка 
   await assert.rejects(changeGroup(target, file, async () => { throw new Error("нет прав"); }));
   assert.equal(readGroups(file)[1].enabled, false);
   await changeGroup(target, file, lookup);
+  const bound = { ...original, forum: true, cwd: "~/ws/x", coordinator: true };
+  saveGroups([bound, readGroups(file)[1]], file);
+  await changeGroup({ action: "save", chatId: -101, profile: "au", enabled: true }, file, lookup);
+  assert.deepEqual(readGroups(file)[0], { ...bound, profile: "au" });
+  saveGroups([original, readGroups(file)[1]], file);
   await changeGroup({ action: "remove", chatId: -102 }, file, lookup);
   assert.deepEqual(readGroups(file), [original]);
 });
@@ -86,4 +92,12 @@ test("фото Warlock получает запрет Read, обычные фай
   assert.equal(attachmentPrompt("", "/a.jpg", true, "ki2"), "/a.jpg");
   assert.equal(attachmentPrompt("проверь", "/a.ts", false, "au"), "проверь\n\n/a.ts");
   assert.equal(attachmentPrompt("тест", null, false, "au"), "тест");
+});
+
+test("/new: в группе с папкой первая строка — название, остальное — задача", () => {
+  assert.deepEqual(parseNew("Купон на первый заказ\nСделай\n\n/v1 не трогай", true),
+    { title: "Купон на первый заказ", dir: "", task: "Сделай\n\n/v1 не трогай" });
+  assert.deepEqual(parseNew("Правка панели ~/ws/term-panel", true), { title: "Правка панели", dir: "~/ws/term-panel", task: "" });
+  assert.deepEqual(parseNew("имя my dir", false), { title: "имя", dir: "my dir", task: "" });
+  assert.deepEqual(parseNew("~/ws/x", true), { title: "~/ws/x", dir: "", task: "" });
 });

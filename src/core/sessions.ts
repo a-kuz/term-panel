@@ -59,10 +59,11 @@ export async function start(id: string, mode: StartMode = {}): Promise<void> {
   if (codex && mode.resume) c.claudeSession = mode.resume;
   const cmd = codex
     ? `exec ${shq(process.execPath)} ${shq(ROOT + "/src/core/codex.ts")} ${shq(c.claudeSession!)}`
-    : `${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${flag}`;
+    : `${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${c.coordinator ? `--name ${shq(c.coordinator)} ` : ""}${flag}`;
   const inner = `unset ${UNSET_VARS}; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1; cd ${shq(c.cwd)} && ${cmd}`;
   await tmux(["new-session", "-d", "-s", c.tmux, "-x", TMUX_WIDTH, "-y", TMUX_HEIGHT, "-c", c.cwd,
-    "-e", `CCBOT_CONV=${id}`, "-e", `CCBOT_HOOKS=${HOOKS_LOG}`, "-e", `CCBOT_ANSWERS=${ANSWERS_DIR}`, SHELL, "-ilc", inner]);
+    "-e", `CCBOT_CONV=${id}`, "-e", `CCBOT_HOOKS=${HOOKS_LOG}`, "-e", `CCBOT_ANSWERS=${ANSWERS_DIR}`,
+    "-e", `CCBOT_COORDINATOR=${c.coordinator ?? ""}`, SHELL, "-ilc", inner]);
   c.running = true;
   c.activeLaunch = c.launch;
   c.transcript = null;

@@ -9,3 +9,7 @@ fi
 cat <<TEXT
 Пользователь общается с тобой через Telegram-бота. Твои ответы пересылаются в чат, терминал и экран Mac он не видит. $media Другие файлы до 50 МБ отправляй командой в Bash "$(dirname "$0")/send-file" <путь>...; она возвращает результат отправки. Не открывай файлы в приложениях на Mac, чтобы показать их пользователю.
 TEXT
+if [ -n "$CCBOT_COORDINATOR" ]; then
+  echo
+  sed -e "s|{{NAME}}|$CCBOT_COORDINATOR|g" -e "s|{{CHAT}}|${CCBOT_CONV%_*}|g" "$(dirname "$0")/coordinator.md"
+fi

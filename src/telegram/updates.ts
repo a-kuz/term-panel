@@ -8,7 +8,7 @@ import { errorMessage, sleep } from "../util.ts";
 import { api, downloadFile, type CallbackQuery, type Message, type Update } from "./api.ts";
 import { onCommand } from "./commands.ts";
 import { esc } from "./html.ts";
-import { idOf, isGeneral } from "./ids.ts";
+import { idOf, isCoordinator, isGeneral } from "./ids.ts";
 import { onDirButton } from "./pickers.ts";
 import { answerByText, onQuestionButton } from "./questions.ts";
 import { refreshScreen } from "./screen.ts";
@@ -67,8 +67,9 @@ async function onMessage(msg: Message): Promise<void> {
   if (!text && !attachment) return;
   if (await answerByText(id, attachment ? [text, attachment].join("\n\n").trim() : text)) return;
 
-  // Сообщение вне темы или в пустой теме личного чата — новая тема с claude в папке по умолчанию.
-  if (isGeneral(id) || isBlankPrivateTopic(id)) id = await topicFor(id, text || "файл");
+  // Сообщение вне темы или в пустой теме личного чата — новая тема с claude в папке группы.
+  // В группе с координатором General — его разговор.
+  if ((isGeneral(id) && !isCoordinator(id)) || isBlankPrivateTopic(id)) id = await topicFor(id, text || "файл");
   const c = conv(id);
   const launch = c.running ? c.activeLaunch ?? c.launch : c.launch;
   core.send(id, attachmentPrompt(text, attachment, !!msg.photo?.length, c.attached ? "" : launch));

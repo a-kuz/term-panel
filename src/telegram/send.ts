@@ -4,7 +4,7 @@ import { errorMessage } from "../util.ts";
 import { panelLink } from "../panel/config.ts";
 import { api, TelegramError, upload, type Keyboard, type Message } from "./api.ts";
 import { stripHtml } from "./html.ts";
-import { where } from "./ids.ts";
+import { isGeneral, isPrivate, where } from "./ids.ts";
 import { forgetTopic } from "./topics.ts";
 
 export interface SendExtra {
@@ -45,7 +45,9 @@ export async function editHtml(message: Message, html: string, extra: SendExtra 
   }
 }
 
-export const typing = (id: string) => api("sendChatAction", { ...where(id), action: "typing" }).catch(() => {});
+// «Печатает…» в General видно только с message_thread_id 1; остальные методы эту единицу не принимают.
+export const typing = (id: string) =>
+  api("sendChatAction", { ...where(id), ...(!isPrivate(id) && isGeneral(id) ? { message_thread_id: 1 } : {}), action: "typing" }).catch(() => {});
 
 export function terminalRow(session: string): Keyboard["inline_keyboard"] {
   const url = panelLink(session);

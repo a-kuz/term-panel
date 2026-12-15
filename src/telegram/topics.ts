@@ -1,19 +1,45 @@
 // Темы Telegram и их разговоры: новый claude в папке, прошлый разговор, уже запущенный claude.
-import { groupFor, launchForChat, launchName } from "../groups.ts";
-import { DEFAULT_CWD } from "../config.ts";
+import { cwdForChat, groupFor, launchForChat, launchName, readGroups } from "../groups.ts";
 import * as core from "../core/index.ts";
 import { errorMessage, oneLine, shortHome } from "../util.ts";
 import { api } from "./api.ts";
 import { code, esc } from "./html.ts";
-import { isGeneral, isPrivate, makeId, parseId, tmuxName, where } from "./ids.ts";
+import { isCoordinator, isGeneral, isPrivate, makeId, parseId, tmuxName, where } from "./ids.ts";
 import { announceStart } from "./notices.ts";
 import { say, terminalButton } from "./send.ts";
 
 // Разговор темы; создаётся при первом обращении.
 export function conv(id: string): core.Conversation {
+  const { chat } = parseId(id);
   return core.conversation(id) ?? core.createConversation(id, {
-    cwd: DEFAULT_CWD, launch: launchForChat(parseId(id).chat), verbose: true, running: false, tmux: tmuxName(id),
+    cwd: cwdForChat(chat), launch: launchForChat(chat), verbose: true, running: false, tmux: tmuxName(id),
+    ...(isCoordinator(id) ? { coordinator: `Координатор ${groupFor(chat)!.title}` } : {}),
   });
+}
+
+// Координатор группы, у которого ещё не было разговора. Остановленный через /stop не запускается.
+export async function startCoordinators(): Promise<void> {
+  for (const g of readGroups()) {
+    const id = makeId(g.chatId, 0);
+    if (!g.enabled || !isCoordinator(id) || core.conversation(id)) continue;
+    const c = conv(id);
+    await core.start(id);
+    await announceStart(id, `🧭 ${esc(c.coordinator!)} · ${code(shortHome(c.cwd))}`);
+  }
+}
+
+const COORDINATOR_RESTARTED = "Сессия координатора перезапущена ботом. Проверь таймеры (CronList) и темы с незакрытыми задачами, продолжай работу.";
+const revived = new Map<string, number>();
+
+// Завершившийся координатор продолжает свой разговор. Второе завершение за минуту — поломка запуска,
+// дальше ждём сообщения пользователя.
+export async function reviveCoordinator(id: string): Promise<boolean> {
+  if (!isCoordinator(id) || Date.now() - (revived.get(id) ?? 0) < 60_000) return false;
+  revived.set(id, Date.now());
+  await core.restart(id);
+  await announceStart(id, `🔁 ${esc(conv(id).coordinator ?? "Координатор")} завершился, продолжаю разговор`);
+  core.send(id, COORDINATOR_RESTARTED);
+  return true;
 }
 
 const topicName = (name: string) => oneLine(name).slice(0, 120) || "claude";
@@ -51,13 +77,22 @@ export async function topicFor(fromId: string, name: string): Promise<string> {
   return id;
 }
 
-export async function openTopic(name: string, cwd: string, fromId: string): Promise<void> {
+// task — первое сообщение нового разговора.
+export async function openTopic(name: string, cwd: string, fromId: string, task = ""): Promise<void> {
   const launch = launchForChat(parseId(fromId).chat);
   const id = await topicFor(fromId, name);
   Object.assign(conv(id), { cwd, launch, customLaunch: false });
   core.save();
   await core.start(id);
   await announceStart(id, `▶️ Запускаю ${launchName(launch)} в ${code(shortHome(cwd))}`);
+  if (task) {
+    await say(id, `<blockquote expandable>${esc(task)}</blockquote>`);
+    core.send(id, task);
+  }
+  if (isCoordinator(fromId)) {
+    const { chat, thread } = parseId(id);
+    await say(fromId, `🧵 <a href="https://t.me/c/${String(chat).replace(/^-100/, "")}/${thread}">${esc(name)}</a> · тема ${code(String(thread))}`);
+  }
 }
 
 export async function changeDir(id: string, cwd: string): Promise<void> {

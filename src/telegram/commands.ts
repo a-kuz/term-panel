@@ -1,11 +1,11 @@
 import path from "node:path";
-import { getProfile, launchForChat, launchName } from "../groups.ts";
-import { DEFAULT_CWD, WS_DIR } from "../config.ts";
+import { boundDir, cwdForChat, getProfile, launchForChat, launchName } from "../groups.ts";
+import { WS_DIR } from "../config.ts";
 import * as core from "../core/index.ts";
 import { panelLink } from "../panel/config.ts";
 import { errorMessage, expandHome, isDir, shortHome, sleep } from "../util.ts";
 import { code, esc } from "./html.ts";
-import { isGeneral, isTelegramId, parseId } from "./ids.ts";
+import { isCoordinator, isGeneral, isTelegramId, makeId, parseId } from "./ids.ts";
 import { sendAttachList, sendDirPicker, sendResumeList } from "./pickers.ts";
 import { sendScreen } from "./screen.ts";
 import { announceStart } from "./notices.ts";
@@ -15,7 +15,7 @@ import { changeDir, conv, openTopic, resumeInto } from "./topics.ts";
 const HELP = `<b>ИИ через Telegram</b>
 Каждая тема — отдельный разговор в tmux. Модель для новых тем выбирается в админке.
 
-/new — новая тема: папка из ~/ws кнопками, или <code>/new имя [папка]</code>
+/new — новая тема: папка из ~/ws кнопками, или <code>/new имя [папка]</code>. В группе с папкой: <code>/new Название темы</code>, со второй строки — задача
 /attach — подключить уже запущенный claude из tmux
 /resume — продолжить прошлый разговор (в теме — по её папке, <code>/resume all</code> — все)
 /open [папка] — начать новый разговор в этой теме
@@ -117,8 +117,19 @@ function overview(id: string): Promise<unknown> {
     .map(([cid, c]) => ({ cid, c, busy: core.turnState(cid).busy }))
     .sort((a, b) => Number(b.busy) - Number(a.busy))
     .map(({ cid, c, busy }) => `${busy ? "⏳ отвечает" : "💤 ждёт"} · ${link(cid, c.title || shortHome(c.cwd))} · ${code(shortHome(c.cwd))}`);
-  const header = `Модель новых тем: ${code(launchName(launchForChat(chat)))}`;
+  const boss = isCoordinator(id) ? core.conversation(makeId(chat, 0)) : undefined;
+  const header = `Модель новых тем: ${code(launchName(launchForChat(chat)))}`
+    + (boss ? `\n🧭 Координатор: ${!boss.running ? "остановлен" : core.turnState(id).busy ? "отвечает" : "ждёт"} · ${code(shortHome(boss.cwd))}` : "");
   return say(id, header + "\n" + (rows.length ? `Запущено: ${rows.length}\n${rows.join("\n")}` : "Активных тем нет. Новая тема: /new"));
+}
+
+// Аргументы /new: «имя [папка]», со второй строки — задача. У группы с папкой первая строка целиком
+// название, папкой считается только последнее слово с «~» или «/» в начале.
+export function parseNew(args: string, bound: boolean): { title: string; dir: string; task: string } {
+  const [first, ...lines] = args.split("\n");
+  const head = first.trim();
+  const m = bound ? head.match(/^(.*\S)\s+([~/]\S*)$/) : head.match(/^(\S+)\s+(.+)$/);
+  return { title: m?.[1] ?? head, dir: m?.[2] ?? "", task: lines.join("\n").trim() };
 }
 
 // Команды, которые работают и вне темы.
@@ -129,18 +140,20 @@ const ANYWHERE: Record<string, Handler> = {
   attach: (id) => sendAttachList(id),
 
   async new(id, args) {
-    if (!args) return sendDirPicker(id, "new");
-    let [name, ...rest] = args.split(/\s+/).filter(Boolean);
-    let dir = rest.join(" ");
+    const bound = boundDir(parseId(id).chat);
+    if (!args) return bound ? openTopic(path.basename(bound), bound, id) : sendDirPicker(id, "new");
+    const { title, dir: explicitDir, task } = parseNew(args, !!bound);
+    let name = title;
+    let dir = explicitDir;
     if (!dir && /^[~/]/.test(name)) {
       dir = name;
       name = path.basename(expandHome(dir));
     } else if (!dir && isDir(path.join(WS_DIR, name))) {
       dir = path.join(WS_DIR, name);
     }
-    const cwd = expandHome(dir || (isGeneral(id) ? DEFAULT_CWD : conv(id).cwd));
+    const cwd = expandHome(dir || (isGeneral(id) ? cwdForChat(parseId(id).chat) : conv(id).cwd));
     if (!isDir(cwd)) return noDir(id, cwd);
-    return openTopic(name, cwd, id);
+    return openTopic(name, cwd, id, task);
   },
 
   async resume(id, args) {
@@ -153,7 +166,7 @@ const ANYWHERE: Record<string, Handler> = {
   },
 
   term(id) {
-    const link = panelLink(isGeneral(id) ? "" : core.sessionName(conv(id)));
+    const link = panelLink(isGeneral(id) && !isCoordinator(id) ? "" : core.sessionName(conv(id)));
     return say(id, link ? `<a href="${esc(link)}">Веб-терминал</a>` : "config.json панели не найден");
   },
 };
@@ -234,11 +247,11 @@ export async function onCommand(id: string, cmd: string, args: string): Promise<
     await ANYWHERE[cmd](id, args);
     return;
   }
-  if (isGeneral(id)) {
-    if (cmd === "status") {
-      await overview(id);
-      return;
-    }
+  if (isGeneral(id) && cmd === "status") {
+    await overview(id);
+    return;
+  }
+  if (isGeneral(id) && !isCoordinator(id)) {
     await say(id, "Эта команда работает внутри темы. Создать тему: /new");
     return;
   }

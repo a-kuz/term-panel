@@ -13,9 +13,10 @@ import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
 import { sendScreen } from "./screen.ts";
 import { say, sendFiles, terminalButton, typing } from "./send.ts";
-import { renameTopic } from "./topics.ts";
+import { renameTopic, reviveCoordinator, startCoordinators } from "./topics.ts";
 
 export { pollUpdates } from "./updates.ts";
+export { startCoordinators } from "./topics.ts";
 
 // Сообщения темы уходят по одному, в порядке событий.
 const chains = new Map<string, Promise<void>>();
@@ -100,6 +101,7 @@ function onEvent(e: core.CoreEvent): void {
     case "exited":
       serial(id, async () => {
         await flush(id, true, false);
+        if (!e.attached && await reviveCoordinator(id)) return;
         await say(id, e.attached
           ? "⏹ Подключённый claude завершился. Напиши что-нибудь — продолжу этот разговор в новой сессии."
           : `⏹ ${name()} завершился. Напиши что-нибудь — продолжу этот разговор.`);
@@ -150,6 +152,10 @@ export async function startTelegram(): Promise<void> {
       });
     }
   };
+  const syncGroups = () => {
+    updateCommands();
+    startCoordinators().catch((e) => console.error(`[coordinator] ${errorMessage(e)}`));
+  };
   updateCommands();
-  setInterval(updateCommands, 60_000);
+  setInterval(syncGroups, 60_000);
 }

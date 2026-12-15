@@ -15,6 +15,8 @@ export interface Conversation {
   launch: string;
   activeLaunch?: string;
   customLaunch?: boolean;
+  // Имя сессии координатора; роль описана в cc-plugin/coordinator.md.
+  coordinator?: string;
   verbose: boolean;
   running: boolean;
   // tmux-сессия, которую создаёт бот.

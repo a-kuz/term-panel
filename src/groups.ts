@@ -1,7 +1,8 @@
 // Настройки Telegram читает бот, записывает веб-панель. Сессии тем хранятся отдельно в bot-state.json.
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_LAUNCH, RUN_DIR, telegram } from "./config.ts";
+import { DEFAULT_CWD, DEFAULT_LAUNCH, RUN_DIR, telegram } from "./config.ts";
+import { expandHome } from "./util.ts";
 
 export const profiles = [
   { id: "default", name: "Claude", launch: DEFAULT_LAUNCH, provider: "Anthropic" },
@@ -22,6 +23,10 @@ export interface Group {
   profile: string;
   enabled: boolean;
   forum?: boolean;
+  // Папка новых тем и координатора.
+  cwd?: string;
+  // General ведёт одну постоянную сессию, которая раздаёт задачи темам.
+  coordinator?: boolean;
 }
 
 export const groupFile = path.join(RUN_DIR, "telegram-groups.json");
@@ -39,7 +44,9 @@ export function readGroups(file = groupFile): Group[] {
   const groups: Group[] = JSON.parse(fs.readFileSync(file, "utf8"));
   if (!Array.isArray(groups) || groups.some(g => !validChatId(g?.chatId)
     || typeof g.title !== "string" || !getProfile(g.profile) || typeof g.enabled !== "boolean"
-    || (g.forum !== undefined && typeof g.forum !== "boolean"))
+    || (g.forum !== undefined && typeof g.forum !== "boolean")
+    || (g.cwd !== undefined && typeof g.cwd !== "string")
+    || (g.coordinator !== undefined && typeof g.coordinator !== "boolean"))
     || new Set(groups.map(g => g.chatId)).size !== groups.length) {
     throw new Error("Проверьте настройки групп Telegram");
   }
@@ -57,6 +64,13 @@ export function launchForChat(chatId: number): string {
   if (!profile) throw new Error("Группа отключена");
   return profile.launch;
 }
+
+export const boundDir = (chatId: number): string | undefined => {
+  const cwd = groupFor(chatId)?.cwd;
+  return cwd && expandHome(cwd);
+};
+
+export const cwdForChat = (chatId: number): string => boundDir(chatId) ?? DEFAULT_CWD;
 
 export function allowedChat(chat: { id: number; type: string }, userId?: number): boolean {
   if (!userId || !telegram.allowed.has(userId)) return false;
