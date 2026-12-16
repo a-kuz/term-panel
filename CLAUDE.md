@@ -26,6 +26,7 @@ TypeScript без сборки: node 24 (путь в plist) запускает `
 - Хуки пишут `<id>\t<JSON>` в `run/hooks.log`; ответы бот читает из jsonl-транскрипта, где текст появляется целыми блоками, токенов по ходу нет ни там, ни на экране TUI.
 - AskUserQuestion: PreToolUse-хук `cc-plugin/ask.sh` ждёт файл `run/answers/<tool_use_id>.json` и выводит его (allow + `updatedInput.answers`); пустой файл — обычный диалог в терминале. После Esc хук убивается, а Stop не приходит.
 - Файлы в чат: SessionStart-хук `cc-plugin/context.sh` сообщает claude, что он в Telegram, и даёт путь к `cc-plugin/send-file` (событие `SendFile` в `run/hooks.log`, итог в `run/answers/send-<id>.txt`); картинки и PDF, прочитанные Read, бот отправляет сам.
+- Обрыв связи с API (`server_error`: Connection lost, ECONNRESET, 529) завершает ход хуком StopFailure, а не Stop; бот видит его по записи `isApiErrorMessage` в транскрипте, `src/core/watchdog.ts` пишет сессии «продолжай» (через 20 с, 90 с, 5 мин, сдаётся после трёх подряд). Свои повторы Claude Code к этому моменту уже исчерпал, обычно за 3–4 минуты.
 - `/attach` берёт живые сессии из `~/.claude/sessions/<pid>.json` (`sessionId`, `tmux`, `status: busy`).
 - `sendMessageDraft` и темы в личке работают только при включённом Threaded Mode в мини-приложении @BotFather.
 - Право `can_manage_topics` в группе MCP telegram-user выдать не умеет, выдавалось через Telethon `EditAdminRequest`.

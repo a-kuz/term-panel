@@ -2,6 +2,7 @@
 import { fileSize, readLines } from "../util.ts";
 import { conversation, save } from "./store.ts";
 import { emit, type Block, type ToolImage } from "./events.ts";
+import { onAnswer, onApiError } from "./watchdog.ts";
 
 interface ContentBlock {
   type: string;
@@ -20,6 +21,10 @@ interface TranscriptRecord {
   message?: { content?: unknown };
   aiTitle?: string;
   customTitle?: string;
+  timestamp?: string;
+  // Запись Claude Code об ошибке API вместо ответа.
+  isApiErrorMessage?: boolean;
+  error?: string;
 }
 
 // Результат инструмента бывает огромным (Read, Bash): каналу хватает начала.
@@ -99,6 +104,12 @@ export function readTranscript(id: string): void {
       continue;
     }
     if (rec.isSidechain || !Array.isArray(rec.message?.content)) continue;
+    if (rec.type === "assistant") {
+      if (rec.isApiErrorMessage) {
+        const text = (rec.message.content as ContentBlock[]).map((b) => b.text ?? "").join("\n");
+        onApiError(id, { error: rec.error, text, timestamp: rec.timestamp });
+      } else onAnswer(id);
+    }
     for (const b of rec.message.content as ContentBlock[]) {
       const block = toBlock(rec, b);
       if (block) emit({ type: "block", id, block });

@@ -34,6 +34,8 @@ export type CoreEvent =
   // claude отправляет файлы в чат (cc-plugin/send-file): канал отвечает через filesSent.
   | { type: "files"; id: string; requestId: string; files: string[] }
   | { type: "exited"; id: string; attached: boolean }
+  // Ход оборвался ошибкой связи с API: watchdog напишет «продолжай» через retryIn мс, null — сдался.
+  | { type: "api-error"; id: string; message: string; retryIn: number | null; attempt: number }
   | { type: "error"; id: string; message: string };
 
 type Listener = (event: CoreEvent) => void;

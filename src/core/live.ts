@@ -1,5 +1,6 @@
 // Рабочее состояние разговоров, которое не переживает перезапуск бота.
 import { emit } from "./events.ts";
+import { onTurnStart } from "./watchdog.ts";
 import type { PendingQuestion } from "./questions.ts";
 
 export interface Live {
@@ -35,6 +36,7 @@ function dropQuestion(id: string, l: Live): void {
 export function beginTurn(id: string): void {
   const l = live(id);
   dropQuestion(id, l);
+  onTurnStart(id);
   l.busy = true;
   l.busySince = Date.now();
   emit({ type: "turn-start", id });

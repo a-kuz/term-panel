@@ -6,6 +6,7 @@ import { capture, hasSession, killSession, paste, sendKeys, sessionTarget, tmux 
 import { errorMessage, fileSize, isDir, shq } from "../util.ts";
 import { conversation, save, type Conversation } from "./store.ts";
 import { live, endTurn } from "./live.ts";
+import { resetWatch } from "./watchdog.ts";
 import { emit } from "./events.ts";
 import { HOOKS_LOG } from "./hooks.ts";
 import { ANSWERS_DIR } from "./questions.ts";
@@ -35,6 +36,7 @@ export async function isAlive(id: string): Promise<boolean> {
 export async function stop(id: string): Promise<void> {
   const c = get(id);
   c.running = false;
+  resetWatch(id);
   clearTimeout(live(id).readyTimer);
   endTurn(id);
   if (c.attached) delete c.attached;

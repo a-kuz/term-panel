@@ -107,6 +107,11 @@ function onEvent(e: core.CoreEvent): void {
           : `⏹ ${name()} завершился. Напиши что-нибудь — продолжу этот разговор.`);
       });
       break;
+    case "api-error":
+      serial(id, () => say(id, e.retryIn === null
+        ? `⚠️ Связь с API обрывается ${e.attempt} раз подряд, сам больше не возобновляю. Напиши что-нибудь, чтобы продолжить.`
+        : `🔁 Обрыв связи с API. Через ${Math.round(e.retryIn / 1000)} с напишу «продолжай» (попытка ${e.attempt}).`));
+      break;
     case "error":
       serial(id, () => say(id, `⚠️ ${esc(e.message)}`));
       break;
