@@ -48,7 +48,7 @@ export const BOT_COMMANDS: [string, string][] = [
   ["tab", "Tab"],
   ["status", "Состояние темы, в General — все темы"],
   ["usage", "Лимиты подписки Claude"],
-  ["term", "Ссылка на веб-терминал"],
+  ["term", "Как открыть терминал в Rex"],
   ["clear", "Новый разговор"],
   ["compact", "claude: сжать контекст"],
   ["context", "claude: что занимает контекст"],

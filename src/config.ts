@@ -23,8 +23,6 @@ function readEnvFile(file: string): Record<string, string> {
 const env: Record<string, string | undefined> = { ...process.env, ...readEnvFile(path.join(ROOT, "bot.env")) };
 
 export const REX_BIN = env.REX_BIN || path.join(os.homedir(), "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex");
-export const TMUX_BIN = env.TMUX_BIN || "/opt/homebrew/bin/tmux";
-export const TTYD_BIN = env.TTYD_BIN || "/opt/homebrew/bin/ttyd";
 export const SHELL = env.SHELL || "/bin/zsh";
 export const PUBLIC_HOST = env.PUBLIC_HOST || "term.a-kuz.online";
 export const PANEL_PORT = Number(env.PORT || 7682);
@@ -32,7 +30,6 @@ export const PANEL_PORT = Number(env.PORT || 7682);
 export const DEFAULT_CWD = expandHome(env.DEFAULT_CWD || "~");
 export const DEFAULT_LAUNCH = env.LAUNCH || "claude";
 export const WS_DIR = expandHome(env.WS_DIR || "~/ws");
-export const PANEL_DEFAULT_DIR = expandHome(env.PANEL_DEFAULT_DIR || "~/ws/dostavka");
 // Узкий терминал: экран и кнопки читаются с телефона.
 export const TERM_COLUMNS = Number(env.TERM_COLUMNS || 60);
 export const TERM_ROWS = Number(env.TERM_ROWS || 50);

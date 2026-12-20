@@ -1,8 +1,8 @@
 # term-panel
 
-TypeScript без сборки: node 24 (путь в plist) запускает `.ts` напрямую, поэтому только стираемый синтаксис (без enum и параметров-свойств) и импорты с `.ts`. Проверка — `npm run typecheck`, тесты — `npm test`.
+TypeScript без сборки: node 24 (путь в plist) запускает `.ts` напрямую, поэтому только стираемый синтаксис (без enum и параметров-свойств) и импорты с `.ts`. Проверка — `npm run typecheck`, тесты — `npm test`, терминалы на живом сервере rex — `npm run e2e`.
 
-`src/panel.ts` + `src/panel/` — веб-панель tmux-сессий (launchd `online.a-kuz.term-panel`, туннель `term-tunnel`).
+`src/panel.ts` + `src/panel/` — веб-страницы: управление группами и `/rex` (launchd `online.a-kuz.term-panel`, туннель `term-tunnel`).
 Туннель — cloudflared с `~/.cloudflared/term.yml` (`protocol: http2`: QUIC через VPN `utun` отваливается, снаружи 530), лог `tunnel.log`.
 `/rex` — открытая страница с инструкцией, как открыть сессию в Rex (`public/rex.html`, ссылка — `src/guide.ts`); на неё ведёт кнопка в Telegram.
 `src/bot.ts` — бот @akuz_claude_laptop_bot (launchd `online.a-kuz.term-bot`, плист — `term-bot.plist`, лог `bot.log`). Плисты лежат в `~/Library/LaunchAgents`; после их правки нужен `launchctl bootout` + `bootstrap`, `kickstart` старый плист не перечитывает.

@@ -1,4 +1,4 @@
-// Настройки Telegram читает бот, записывает веб-панель. Сессии тем хранятся отдельно в bot-state.json.
+// Настройки Telegram читает бот, записывает страница управления группами. Сессии тем хранятся отдельно в bot-state.json.
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_CWD, DEFAULT_LAUNCH, RUN_DIR, telegram } from "./config.ts";

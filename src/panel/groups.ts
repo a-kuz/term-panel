@@ -5,7 +5,7 @@ import https from "node:https";
 import type http from "node:http";
 import { PUBLIC_HOST, ROOT, RUN_DIR, telegram } from "../config.ts";
 import { candidates, getProfile, profiles, readGroups, saveGroups, validChatId, type Candidate, type Group } from "../groups.ts";
-import { readJson, send } from "./api.ts";
+import { readJson, send } from "./http.ts";
 
 export function adminPath(): string {
   const file = path.join(RUN_DIR, "admin.key");
