@@ -1,4 +1,4 @@
-// Бот: каждый разговор канала — отдельный Claude Code в tmux. Ввод вставляется в claude через tmux,
+// Бот: каждый разговор канала — отдельный Claude Code в терминале rex. Ввод вставляется в claude через rex,
 // ответы читаются из jsonl-транскрипта, события (старт, конец хода, запрос разрешения) приходят от хуков cc-plugin.
 import * as core from "./core/index.ts";
 import { pollUpdates, startCoordinators, startTelegram } from "./telegram/index.ts";

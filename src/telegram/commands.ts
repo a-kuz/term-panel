@@ -2,7 +2,7 @@ import path from "node:path";
 import { boundDir, cwdForChat, getProfile, launchForChat, launchName } from "../groups.ts";
 import { WS_DIR } from "../config.ts";
 import * as core from "../core/index.ts";
-import { panelLink } from "../panel/config.ts";
+import { guideLink } from "../guide.ts";
 import { errorMessage, expandHome, isDir, shortHome, sleep } from "../util.ts";
 import { code, esc } from "./html.ts";
 import { isCoordinator, isGeneral, isTelegramId, makeId, parseId } from "./ids.ts";
@@ -13,10 +13,10 @@ import { say, typing } from "./send.ts";
 import { changeDir, conv, openTopic, resumeInto } from "./topics.ts";
 
 const HELP = `<b>ИИ через Telegram</b>
-Каждая тема — отдельный разговор в tmux. Модель для новых тем выбирается в админке.
+Каждая тема — отдельный разговор в терминале rex. Модель для новых тем выбирается в админке.
 
 /new — новая тема: папка из ~/ws кнопками, или <code>/new имя [папка]</code>. В группе с папкой: <code>/new Название темы</code>, со второй строки — задача
-/attach — подключить уже запущенный claude из tmux
+/attach — подключить уже запущенный claude из rex
 /resume — продолжить прошлый разговор (в теме — по её папке, <code>/resume all</code> — все)
 /open [папка] — начать новый разговор в этой теме
 /cd [папка] — сменить папку темы, без аргумента — выбор кнопками (новый разговор)
@@ -26,7 +26,7 @@ const HELP = `<b>ИИ через Telegram</b>
 /screen — экран терминала с кнопками
 /esc · /enter · /keys C-c — клавиши в терминал
 /verbose — показывать ли вызовы инструментов
-/status · /term — состояние (в General — все темы) · ссылка на терминал
+/status · /term — состояние (в General — все темы) · как открыть терминал
 /usage — лимиты подписки Claude, работает и в General
 
 Codex поддерживает /clear и продолжение по /restart. Команды Claude Code (/compact, /model, /effort, /context…) уходят в Claude, «_» в имени становится «-»: /add_dir → /add-dir.`;
@@ -34,7 +34,7 @@ Codex поддерживает /clear и продолжение по /restart. �
 export const BOT_COMMANDS: [string, string][] = [
   ["new", "Новая тема, выбор папки"],
   ["resume", "Продолжить прошлый разговор"],
-  ["attach", "Подключить запущенный claude из tmux"],
+  ["attach", "Подключить запущенный claude из rex"],
   ["open", "Начать новый разговор в теме"],
   ["cd", "Сменить папку темы"],
   ["launch", "Профиль или команда запуска"],
@@ -43,7 +43,7 @@ export const BOT_COMMANDS: [string, string][] = [
   ["screen", "Экран терминала"],
   ["esc", "Esc — прервать ответ"],
   ["enter", "Enter"],
-  ["keys", "Клавиши tmux: /keys C-c"],
+  ["keys", "Клавиши в терминал: /keys C-c"],
   ["verbose", "Показывать вызовы инструментов"],
   ["tab", "Tab"],
   ["status", "Состояние темы, в General — все темы"],
@@ -166,8 +166,8 @@ const ANYWHERE: Record<string, Handler> = {
   },
 
   term(id) {
-    const link = panelLink(isGeneral(id) && !isCoordinator(id) ? "" : core.sessionName(conv(id)));
-    return say(id, link ? `<a href="${esc(link)}">Веб-терминал</a>` : "config.json панели не найден");
+    const link = guideLink(isGeneral(id) && !isCoordinator(id) ? "" : core.sessionName(conv(id)));
+    return say(id, `<a href="${esc(link)}">Открыть в Rex</a>`);
   },
 };
 
@@ -205,7 +205,7 @@ const IN_TOPIC: Record<string, TopicHandler> = {
   async stop(id, _args, c) {
     const wasAttached = !!c.attached;
     await core.stop(id);
-    return say(id, wasAttached ? "🔌 Тема отвязана, claude в tmux продолжает работать" : `⏹ ${launchName(c.launch)} остановлен`);
+    return say(id, wasAttached ? "🔌 Тема отвязана, claude в rex продолжает работать" : `⏹ ${launchName(c.launch)} остановлен`);
   },
 
   async restart(id, _args, c) {
@@ -235,7 +235,7 @@ const IN_TOPIC: Record<string, TopicHandler> = {
     return say(id, [
       `Папка: ${code(shortHome(c.cwd))}`,
       `Запуск: ${code(c.launch)}`,
-      `tmux: ${code(core.sessionName(c))} ${alive ? "работает" : "нет"}${c.attached ? " (подключена через /attach)" : ""}`,
+      `Сессия rex: ${code(core.sessionName(c))} ${alive ? "работает" : "нет"}${c.attached ? " (подключена через /attach)" : ""}`,
       `Разговор: ${code(c.claudeSession || "—")}`,
       `Сейчас: ${core.turnState(id).busy ? "отвечает" : "ждёт"}`,
     ].join("\n"));

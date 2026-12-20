@@ -40,13 +40,3 @@ export function rotatePrefix(): PanelConfig {
 }
 
 export const panelUrl = (prefix: string) => `https://${PUBLIC_HOST}/${prefix}/`;
-
-// Ссылка на терминал tmux-сессии в панели; null, если панель не настроена.
-export function panelLink(session: string): string | null {
-  try {
-    const { prefix } = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")) as PanelConfig;
-    return `${panelUrl(prefix)}#${encodeURIComponent(session)}`;
-  } catch {
-    return null;
-  }
-}

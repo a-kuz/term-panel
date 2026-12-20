@@ -4,18 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { allowedChat, getProfile, profiles, readGroups, saveGroups, validChatId } from "../src/groups.ts";
-import { makeId, tmuxName } from "../src/telegram/ids.ts";
 import { changeGroup, chatRef } from "../src/panel/groups.ts";
 import { codexArgs } from "../src/core/codex.ts";
 import { parseNew } from "../src/telegram/commands.ts";
 import { attachmentPrompt } from "../src/telegram/updates.ts";
-
-test("у тем с одинаковым номером в разных группах разные терминалы", () => {
-  const a = makeId(-1000000000011, 123);
-  const b = makeId(-1000000000022, 123);
-  assert.notEqual(tmuxName(a), tmuxName(b));
-  assert.notEqual(tmuxName(a), tmuxName(makeId(123, 123)));
-});
 
 test("нет доступа по одному только id группы", () => {
   assert.equal(allowedChat({ id: -1000000000011, type: "supergroup" }), false);

@@ -1,4 +1,4 @@
-// Разбор экрана claude в tmux.
+// Разбор экрана claude в терминале.
 
 export interface MenuOption {
   n: string;

@@ -1,4 +1,4 @@
-// Ядро: claude в tmux, его ответы и события. Каналы (Telegram, веб-чат) работают только через этот модуль.
+// Ядро: claude в терминалах rex, его ответы и события. Каналы (Telegram, веб-чат) работают только через этот модуль.
 export { conversations, conversation, createConversation, deleteConversation, channelState, save, type Conversation } from "./store.ts";
 export { subscribe, type CoreEvent, type Block } from "./events.ts";
 export { turnState } from "./live.ts";

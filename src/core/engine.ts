@@ -1,14 +1,14 @@
 // Периодика ядра: события хуков и транскрипты раз в секунду, живость сессий реже.
-import { hasSession } from "../tmux.ts";
+import { renameSession } from "../rex.ts";
 import { errorMessage, fileSize } from "../util.ts";
 import { conversations, save, type Conversation } from "./store.ts";
 import { live, beginTurn, endTurn } from "./live.ts";
-import { emit } from "./events.ts";
+import { emit, subscribe } from "./events.ts";
 import { readHooks, skipOldHooks, type HookEvent } from "./hooks.ts";
 import { readTranscript } from "./transcript.ts";
 import { findSession } from "./history.ts";
-import { busySessions, pidAlive, registryEntry } from "./registry.ts";
-import { deliver, sessionName, stop } from "./sessions.ts";
+import { busySessions, registryEntry } from "./registry.ts";
+import { deliver, isAlive, stop } from "./sessions.ts";
 import { askQuestion, clearAnswers } from "./questions.ts";
 
 function onHook(id: string, ev: HookEvent): void {
@@ -97,15 +97,9 @@ function tick(): void {
   }
 }
 
-async function exited(id: string, c: Conversation): Promise<boolean> {
-  // Реестр мог читаться в момент перезаписи: подключённый claude отвязывается, только если процесса нет.
-  if (c.attached) return !pidAlive(c.attached.pid);
-  return !(await hasSession(c.tmux));
-}
-
 async function watch(): Promise<void> {
   for (const [id, c] of Object.entries(conversations)) {
-    if (!c.running || !(await exited(id, c))) continue;
+    if (!c.running || (await isAlive(id))) continue;
     const attached = !!c.attached;
     readTranscript(id);
     await stop(id);
@@ -117,6 +111,11 @@ async function watch(): Promise<void> {
 export function startCore(): void {
   skipOldHooks();
   clearAnswers();
+  // Сессия в списке rex называется так же, как разговор.
+  subscribe((e) => {
+    const terminal = e.type === "title" && conversations[e.id]?.terminal;
+    if (terminal) renameSession(terminal.block, e.title).catch((err) => console.error(`[rex ${e.id}] ${errorMessage(err)}`));
+  });
   setInterval(tick, 1000);
   setInterval(() => watch().catch((e) => console.error(`[watch] ${errorMessage(e)}`)), 4500);
 }
@@ -126,7 +125,7 @@ export function startCore(): void {
 export async function restoreReady(): Promise<void> {
   const busy = busySessions();
   for (const [id, c] of Object.entries(conversations)) {
-    if (!c.running || !(await hasSession(sessionName(c)))) continue;
+    if (!c.running || !(await isAlive(id))) continue;
     live(id).ready = true;
     if (!c.attached && c.claudeSession && busy.has(c.claudeSession)) beginTurn(id);
   }

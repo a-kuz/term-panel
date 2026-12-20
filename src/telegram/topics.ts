@@ -4,7 +4,7 @@ import * as core from "../core/index.ts";
 import { errorMessage, oneLine, shortHome } from "../util.ts";
 import { api } from "./api.ts";
 import { code, esc } from "./html.ts";
-import { isCoordinator, isGeneral, isPrivate, makeId, parseId, tmuxName, where } from "./ids.ts";
+import { isCoordinator, isGeneral, isPrivate, makeId, parseId, where } from "./ids.ts";
 import { announceStart } from "./notices.ts";
 import { say, terminalButton } from "./send.ts";
 
@@ -12,7 +12,7 @@ import { say, terminalButton } from "./send.ts";
 export function conv(id: string): core.Conversation {
   const { chat } = parseId(id);
   return core.conversation(id) ?? core.createConversation(id, {
-    cwd: cwdForChat(chat), launch: launchForChat(chat), verbose: true, running: false, tmux: tmuxName(id),
+    cwd: cwdForChat(chat), launch: launchForChat(chat), verbose: true, running: false,
     ...(isCoordinator(id) ? { coordinator: `Координатор ${groupFor(chat)!.title}` } : {}),
   });
 }
@@ -117,21 +117,21 @@ export async function resumeInto(id: string, meta: core.SessionMeta): Promise<vo
 }
 
 export async function attachInto(id: string, pid: number): Promise<void> {
-  const claude = core.runningClaude(pid);
+  const claude = await core.runningClaude(pid);
   if (!claude) throw new Error("эта сессия уже завершилась");
   if (isGeneral(id) || isBlankPrivateTopic(id)) id = await topicFor(id, claude.title);
   conv(id);
   await core.attach(id, claude);
   await say(id,
-    `🔗 Подключено к tmux ${code(claude.tmuxSession)}: «${esc(claude.title.slice(0, 200))}» в ${code(shortHome(claude.cwd))}. ` +
+    `🔗 Подключено: «${esc(claude.title.slice(0, 200))}» в ${code(shortHome(claude.cwd))}. ` +
     "Сообщения отсюда уходят в эту сессию, /stop отвяжет тему, не останавливая claude.",
-    terminalButton(claude.tmuxSession));
+    terminalButton(core.sessionName(conv(id))));
 }
 
-// Тему удалили в Telegram: бот забывает разговор, tmux-сессия с claude остаётся (её видно в панели и /attach).
+// Тему удалили в Telegram: бот забывает разговор, сессия rex с claude остаётся.
 export async function forgetTopic(id: string): Promise<void> {
   const c = core.conversation(id);
   if (!c) return;
-  console.error(`[topic ${id}] темы больше нет, разговор забыт, tmux ${core.sessionName(c)} остаётся`);
+  console.error(`[topic ${id}] темы больше нет, разговор забыт, сессия rex «${core.sessionName(c)}» остаётся`);
   core.deleteConversation(id);
 }

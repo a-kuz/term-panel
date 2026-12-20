@@ -78,13 +78,13 @@ export async function sendResumeList(id: string, all: boolean): Promise<void> {
 }
 
 export async function sendAttachList(id: string): Promise<void> {
-  const list = runningClaudes();
+  const list = await runningClaudes();
   if (!list.length) {
-    await say(id, "Живых claude в tmux, кроме сессий бота, нет.");
+    await say(id, "Живых claude в rex, кроме сессий бота, нет.");
     return;
   }
   const rows = list.map((s) => [{
-    text: `${oneLine(s.title).slice(0, 36)} · ${s.tmuxSession} · ${s.status ?? "?"}`,
+    text: `${oneLine(s.title).slice(0, 36)} · ${path.basename(s.cwd)} · ${s.status ?? "?"}`,
     callback_data: `a:${s.pid}`,
   }]);
   await say(id, isGeneral(id) || isBlankPrivateTopic(id) ? "Подключить в новой теме:" : "Подключить к этой теме:", { reply_markup: { inline_keyboard: rows } });

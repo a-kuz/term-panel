@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { PANEL_PORT, ROOT } from "./config.ts";
+import { GUIDE_PATH } from "./guide.ts";
 import { errorMessage } from "./util.ts";
 import { adminPath, adminUrl, handleAdmin } from "./panel/groups.ts";
 import { handleApi, send } from "./panel/api.ts";
@@ -33,8 +34,7 @@ for (const style of ["Regular", "Bold", "Italic", "BoldItalic"]) {
   STATIC[`/fonts/MesloLGSNF-${style}.woff2`] = [`fonts/MesloLGSNF-${style}.woff2`, "font/woff2", "public, max-age=31536000, immutable"];
 }
 
-function serveStatic(res: http.ServerResponse, pathname: string): void {
-  const [file, type, cache = "no-cache"] = STATIC[pathname];
+function serveStatic(res: http.ServerResponse, [file, type, cache = "no-cache"]: (typeof STATIC)[string]): void {
   res.writeHead(200, { "content-type": type, "cache-control": cache });
   res.end(fs.readFileSync(path.join(ROOT, "public", file)));
 }
@@ -59,12 +59,13 @@ const server = http.createServer(async (req, res) => {
       if (!sameOrigin(req)) return send(res, 403, { error: "bad origin" });
       return await handleAdmin(req, res, url.pathname);
     }
-    // Любой путь вне префикса отвечает одинаковым 404.
+    if (url.pathname === GUIDE_PATH && req.method === "GET") return serveStatic(res, ["rex.html", "text/html; charset=utf-8"]);
+    // Любой другой путь вне префикса отвечает одинаковым 404.
     if (url.pathname === BASE && req.method === "GET") return send(res, 308, "", { location: `${BASE}/` });
     if (!url.pathname.startsWith(`${BASE}/`)) return send(res, 404, "not found");
     url.pathname = url.pathname.slice(BASE.length);
     if (req.method !== "GET" && !sameOrigin(req)) return send(res, 403, { error: "bad origin" });
-    if (Object.hasOwn(STATIC, url.pathname) && req.method === "GET") return serveStatic(res, url.pathname);
+    if (Object.hasOwn(STATIC, url.pathname) && req.method === "GET") return serveStatic(res, STATIC[url.pathname]);
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     if (url.pathname === "/tty" || url.pathname.startsWith("/tty/")) return proxyHttp(req, res);
     send(res, 404, "not found");

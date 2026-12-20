@@ -3,11 +3,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RUN_DIR } from "../config.ts";
+import type { Terminal } from "../rex.ts";
 
 export interface Attachment {
-  tmux: string;
-  pane: string | null;
+  block: string;
+  // Процесс claude.
   pid: number;
+  // Название сессии rex.
+  label: string;
 }
 
 export interface Conversation {
@@ -19,8 +22,8 @@ export interface Conversation {
   coordinator?: string;
   verbose: boolean;
   running: boolean;
-  // tmux-сессия, которую создаёт бот.
-  tmux: string;
+  // Терминал, который создаёт бот; есть, только пока claude запущен.
+  terminal?: Terminal;
   // Чужой claude, подключённый через /attach: бот его не запускал и не останавливает.
   attached?: Attachment;
   claudeSession?: string | null;

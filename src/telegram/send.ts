@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { errorMessage } from "../util.ts";
-import { panelLink } from "../panel/config.ts";
+import { guideLink } from "../guide.ts";
 import { api, TelegramError, upload, type Keyboard, type Message } from "./api.ts";
 import { stripHtml } from "./html.ts";
 import { isGeneral, isPrivate, where } from "./ids.ts";
@@ -49,15 +49,10 @@ export async function editHtml(message: Message, html: string, extra: SendExtra 
 export const typing = (id: string) =>
   api("sendChatAction", { ...where(id), ...(!isPrivate(id) && isGeneral(id) ? { message_thread_id: 1 } : {}), action: "typing" }).catch(() => {});
 
-export function terminalRow(session: string): Keyboard["inline_keyboard"] {
-  const url = panelLink(session);
-  return url ? [[{ text: "🖥 Терминал", url }]] : [];
-}
+export const terminalRow = (session: string): Keyboard["inline_keyboard"] =>
+  [[{ text: "🖥 Открыть в Rex", url: guideLink(session) }]];
 
-export function terminalButton(session: string): SendExtra {
-  const rows = terminalRow(session);
-  return rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
-}
+export const terminalButton = (session: string): SendExtra => ({ reply_markup: { inline_keyboard: terminalRow(session) } });
 
 export interface Image {
   data: Buffer;

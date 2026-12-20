@@ -1,4 +1,4 @@
-// Процесс темы в tmux. Текст из Telegram приходит по локальному сокету, из панели — со stdin.
+// Процесс темы в терминале rex. Текст из Telegram приходит по локальному сокету, из панели — со stdin.
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
