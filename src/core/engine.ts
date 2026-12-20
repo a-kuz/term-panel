@@ -1,5 +1,5 @@
 // Периодика ядра: события хуков и транскрипты раз в секунду, живость сессий реже.
-import { renameSession } from "../rex.ts";
+import { renameTerminal } from "../rex.ts";
 import { errorMessage, fileSize } from "../util.ts";
 import { conversations, save, type Conversation } from "./store.ts";
 import { live, beginTurn, endTurn } from "./live.ts";
@@ -111,10 +111,10 @@ async function watch(): Promise<void> {
 export function startCore(): void {
   skipOldHooks();
   clearAnswers();
-  // Сессия в списке rex называется так же, как разговор.
+  // Вкладка в rex называется так же, как разговор.
   subscribe((e) => {
     const terminal = e.type === "title" && conversations[e.id]?.terminal;
-    if (terminal) renameSession(terminal.block, e.title).catch((err) => console.error(`[rex ${e.id}] ${errorMessage(err)}`));
+    if (terminal) renameTerminal(terminal, e.title).catch((err) => console.error(`[rex ${e.id}] ${errorMessage(err)}`));
   });
   setInterval(tick, 1000);
   setInterval(() => watch().catch((e) => console.error(`[watch] ${errorMessage(e)}`)), 4500);

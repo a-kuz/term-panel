@@ -1,5 +1,6 @@
 // Темы Telegram и их разговоры: новый claude в папке, прошлый разговор, уже запущенный claude.
-import { cwdForChat, groupFor, launchForChat, launchName, readGroups } from "../groups.ts";
+import path from "node:path";
+import { boundDir, cwdForChat, groupFor, launchForChat, launchName, readGroups } from "../groups.ts";
 import * as core from "../core/index.ts";
 import { errorMessage, oneLine, shortHome } from "../util.ts";
 import { api } from "./api.ts";
@@ -8,10 +9,23 @@ import { isCoordinator, isGeneral, isPrivate, makeId, parseId, where } from "./i
 import { announceStart } from "./notices.ts";
 import { say, terminalButton } from "./send.ts";
 
+// Сессия rex группы: по папке группы, иначе по названию; личка — одна сессия.
+export function spaceFor(chat: number): string {
+  if (chat > 0) return "Telegram";
+  const dir = boundDir(chat);
+  return dir ? path.basename(dir) : (groupFor(chat)?.title ?? String(chat));
+}
+
 // Разговор темы; создаётся при первом обращении.
 export function conv(id: string): core.Conversation {
   const { chat } = parseId(id);
-  return core.conversation(id) ?? core.createConversation(id, {
+  const c = core.conversation(id);
+  if (c) {
+    c.space ??= spaceFor(chat);
+    return c;
+  }
+  return core.createConversation(id, {
+    space: spaceFor(chat),
     cwd: cwdForChat(chat), launch: launchForChat(chat), verbose: true, running: false,
     ...(isCoordinator(id) ? { coordinator: `Координатор ${groupFor(chat)!.title}` } : {}),
   });
@@ -128,10 +142,10 @@ export async function attachInto(id: string, pid: number): Promise<void> {
     terminalButton(core.sessionName(conv(id))));
 }
 
-// Тему удалили в Telegram: бот забывает разговор, сессия rex с claude остаётся.
+// Тему удалили в Telegram: бот забывает разговор, вкладка rex с claude остаётся.
 export async function forgetTopic(id: string): Promise<void> {
   const c = core.conversation(id);
   if (!c) return;
-  console.error(`[topic ${id}] темы больше нет, разговор забыт, сессия rex «${core.sessionName(c)}» остаётся`);
+  console.error(`[topic ${id}] темы больше нет, разговор забыт, вкладка rex «${core.sessionName(c)}» остаётся`);
   core.deleteConversation(id);
 }

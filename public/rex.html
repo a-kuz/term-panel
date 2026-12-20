@@ -43,8 +43,8 @@ kbd{padding:2px 7px;border:1px solid var(--line);border-radius:6px;font:inherit;
     <li>Подключитесь, если это первый раз
       <p>Попросите у владельца ссылку сопряжения, откройте её и сверьте с ним код.</p>
     </li>
-    <li><span data-for="mac">Нажмите <kbd>⌘K</kbd> и выберите</span><span data-for="ios">В списке сессий выберите</span>
-      <b id="session">нужную сессию</b>
+    <li><span data-for="mac">Нажмите <kbd>⌘K</kbd> и выберите вкладку</span><span data-for="ios">В списке выберите вкладку</span>
+      <b id="session">нужную</b>
     </li>
   </ol>
 </main>
@@ -60,7 +60,7 @@ show(ios ? "ios" : "mac");
 function name() {
   let session = "";
   try { session = decodeURIComponent(location.hash.slice(1)); } catch {}
-  document.getElementById("session").textContent = session || "нужную сессию";
+  document.getElementById("session").textContent = session || "нужную";
 }
 addEventListener("hashchange", name);
 name();

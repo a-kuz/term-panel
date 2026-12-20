@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { codexInput } from "./codex.ts";
 import { ROOT, PLUGIN_DIR, SHELL, TERM_COLUMNS, TERM_ROWS } from "../config.ts";
-import { capture, createTerminal, isRunning, killSession, paste, sendKeys, sessionLabel } from "../rex.ts";
+import { capture, closeTerminal, createTerminal, isRunning, paste, sendKeys, sessionLabel } from "../rex.ts";
 import { errorMessage, fileSize, isDir, shq } from "../util.ts";
 import { conversation, save, type Conversation } from "./store.ts";
 import { live, endTurn } from "./live.ts";
@@ -25,7 +25,7 @@ function get(id: string): Conversation {
   return c;
 }
 
-// Название сессии в списке rex.
+// Название вкладки в rex.
 export const sessionName = (c: Conversation) => c.attached?.label ?? (c.title || c.coordinator || path.basename(c.cwd));
 
 function blockOf(c: Conversation): string {
@@ -40,7 +40,7 @@ export async function isAlive(id: string): Promise<boolean> {
   return !!c?.terminal && isRunning(c.terminal);
 }
 
-// Свой claude убивается вместе с сессией rex, подключённый только отвязывается.
+// Свой claude убивается вместе со своей вкладкой rex, подключённый только отвязывается.
 export async function stop(id: string): Promise<void> {
   const c = get(id);
   c.running = false;
@@ -49,7 +49,7 @@ export async function stop(id: string): Promise<void> {
   endTurn(id);
   if (c.attached) delete c.attached;
   else if (c.terminal) {
-    await killSession(c.terminal.session);
+    await closeTerminal(c.terminal);
     delete c.terminal;
   }
   save();
@@ -75,7 +75,7 @@ export async function start(id: string, mode: StartMode = {}): Promise<void> {
     : `${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${c.coordinator ? `--name ${shq(c.coordinator)} ` : ""}${flag}`;
   const inner = `unset ${UNSET_VARS}; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1; cd ${shq(c.cwd)} && ${cmd}`;
   c.terminal = await createTerminal({
-    label: sessionName(c), cwd: c.cwd, columns: TERM_COLUMNS, rows: TERM_ROWS,
+    space: c.space ?? "claude", label: sessionName(c), cwd: c.cwd, columns: TERM_COLUMNS, rows: TERM_ROWS,
     env: { CCBOT_CONV: id, CCBOT_HOOKS: HOOKS_LOG, CCBOT_ANSWERS: ANSWERS_DIR, CCBOT_COORDINATOR: c.coordinator ?? "" },
     command: [SHELL, "-ilc", inner],
   });

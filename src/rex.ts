@@ -1,11 +1,12 @@
-// Терминалы rex. Полный id блока принимается и как адрес его сессии.
+// Терминалы rex: сессия на группу разговоров, вкладка на разговор. Полный id блока принимается и как адрес его сессии.
 import { execFile } from "node:child_process";
 import { REX_BIN } from "./config.ts";
 import { sleep } from "./util.ts";
 
 export interface Terminal {
-  // Завершившаяся программа закрывает блок, а пустая сессия остаётся: закрывать надо по её id.
   session: string;
+  // Вкладка разговора в сессии группы.
+  window: string;
   block: string;
   // Процесс, с которым блок создан. После перезапуска сервера rex в том же блоке работает уже другой.
   pid: number;
@@ -43,7 +44,28 @@ async function blockPid(block: string): Promise<number | null> {
 
 export const isRunning = async (t: Terminal) => (await blockPid(t.block)) === t.pid;
 
+const api = async <T>(session: string, method: string, args: object): Promise<T> =>
+  JSON.parse(await rex(["api", "call", "-s", session, method, "-"], JSON.stringify(args))) as T;
+
+// Сессия с меткой label; создаётся, если её нет. Параллельные запуски ждут одну и ту же.
+const creating = new Map<string, Promise<string>>();
+
+function sessionFor(label: string): Promise<string> {
+  const pending = creating.get(label);
+  if (pending) return pending;
+  const found = (async () => {
+    const { sessions } = JSON.parse(await rex(["ls", "--json"])) as { sessions: { session_id: string; label: string }[] | null };
+    const existing = sessions?.find((s) => s.label === label);
+    if (existing) return existing.session_id;
+    return (await api<{ session_id: string }>("", "session.create", { label })).session_id;
+  })().finally(() => creating.delete(label));
+  creating.set(label, found);
+  return found;
+}
+
 interface NewTerminal {
+  // Метка сессии, в которой открывается вкладка.
+  space: string;
   label: string;
   cwd: string;
   env: Record<string, string>;
@@ -53,29 +75,34 @@ interface NewTerminal {
 }
 
 export async function createTerminal(o: NewTerminal): Promise<Terminal> {
-  const created = JSON.parse(await rex(["new", o.label, "-c", o.cwd, "--json",
-    ...Object.entries(o.env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "--", ...o.command,
-  ])) as { session_id: string; initial_windows: { block_ids: string[] }[] };
-  const block = created.initial_windows[0].block_ids[0];
-  const pid = await blockPid(block);
+  const session = await sessionFor(o.space);
+  const created = await api<{ window_id: string; block_ids: string[] }>(session, "session.new_window", {
+    session_id: session, window_label: o.label, focus: false,
+    layout: { block: { flavor: "com.superlogical.terminal.shell", label: o.label, options: {
+      shell: "none", command: o.command, cwd: o.cwd, env: o.env, size: { columns: o.columns, rows: o.rows },
+    } } },
+  });
+  const t = { session, window: created.window_id, block: created.block_ids[0], pid: 0 };
+  const pid = await blockPid(t.block);
   if (pid === null) {
-    await killSession(created.session_id);
+    await closeTerminal(t);
     throw new Error("программа завершилась сразу после запуска");
   }
-  await rex(["block", "call", ...at(block), "resize", JSON.stringify({ columns: o.columns, rows: o.rows })]);
-  return { session: created.session_id, block, pid };
+  return { ...t, pid };
 }
 
-// Закрывает сессию; уже закрытая — не ошибка.
-export async function killSession(session: string): Promise<void> {
+// Закрывает вкладку; уже закрытая — не ошибка.
+export async function closeTerminal(t: Terminal): Promise<void> {
   try {
-    await rex(["kill", session]);
+    await api(t.session, "session.close_window", { session_id: t.session, window_id: t.window });
   } catch (e) {
     if (!(e instanceof NotFound)) throw e;
   }
 }
 
-export const renameSession = (block: string, label: string) => rex(["session", "rename", block, label]);
+export const renameTerminal = (t: Terminal, label: string) =>
+  api(t.session, "session.set_window_label", { session_id: t.session, window_id: t.window, label });
+
 
 export async function sessionLabel(block: string): Promise<string> {
   return (JSON.parse(await rex(["session", "inspect", block, "--json"])) as { label: string }).label;
