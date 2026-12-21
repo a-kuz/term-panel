@@ -44,6 +44,12 @@ async function blockPid(block: string): Promise<number | null> {
 
 export const isRunning = async (t: Terminal) => (await blockPid(t.block)) === t.pid;
 
+// Блок на месте, а процесс в нём другой: сервер rex перезапускался (обновление) и поднял в блоке оболочку.
+export async function wasReplaced(t: Terminal): Promise<boolean> {
+  const pid = await blockPid(t.block);
+  return pid !== null && pid !== t.pid;
+}
+
 const api = async <T>(session: string, method: string, args: object): Promise<T> =>
   JSON.parse(await rex(["api", "call", "-s", session, method, "-"], JSON.stringify(args))) as T;
 

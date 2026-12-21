@@ -38,6 +38,8 @@ export type CoreEvent =
   // Сообщение другой сессии claude (SendMessage), пришедшее этому разговору.
   | { type: "peer"; id: string; from: string; body: string }
   | { type: "exited"; id: string; attached: boolean }
+  // Сервер rex перезапускался, и ядро само продолжило разговор в новой вкладке.
+  | { type: "restarted"; id: string }
   // Ход оборвался ошибкой связи с API: watchdog напишет «продолжай» через retryIn мс, null — сдался.
   | { type: "api-error"; id: string; message: string; retryIn: number | null; attempt: number }
   | { type: "error"; id: string; message: string };

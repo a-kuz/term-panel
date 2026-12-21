@@ -1,5 +1,5 @@
 // Периодика ядра: события хуков и транскрипты раз в секунду, живость сессий реже.
-import { renameTerminal } from "../rex.ts";
+import { renameTerminal, wasReplaced } from "../rex.ts";
 import { errorMessage, fileSize } from "../util.ts";
 import { conversations, save, type Conversation } from "./store.ts";
 import { live, beginTurn, endTurn } from "./live.ts";
@@ -8,7 +8,7 @@ import { readHooks, skipOldHooks, type HookEvent } from "./hooks.ts";
 import { readTranscript } from "./transcript.ts";
 import { findSession } from "./history.ts";
 import { busySessions, registryEntry } from "./registry.ts";
-import { deliver, isAlive, stop } from "./sessions.ts";
+import { deliver, isAlive, restart, stop } from "./sessions.ts";
 import { askQuestion, clearAnswers } from "./questions.ts";
 
 function onHook(id: string, ev: HookEvent): void {
@@ -104,6 +104,12 @@ function tick(): void {
 async function watch(): Promise<void> {
   for (const [id, c] of Object.entries(conversations)) {
     if (!c.running || (await isAlive(id))) continue;
+    if (c.terminal && (await wasReplaced(c.terminal))) {
+      console.error(`[watch ${id}] сервер rex перезапускался, продолжаю разговор`);
+      await restart(id);
+      emit({ type: "restarted", id });
+      continue;
+    }
     const attached = !!c.attached;
     readTranscript(id);
     await stop(id);

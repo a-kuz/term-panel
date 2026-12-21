@@ -13,7 +13,7 @@ import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
 import { sendScreen } from "./screen.ts";
 import { say, sendFiles, terminalButton, typing } from "./send.ts";
-import { openTopicFor, renameTopic, reviveCoordinator, startCoordinators } from "./topics.ts";
+import { openTopicFor, remindCoordinator, renameTopic, reviveCoordinator, startCoordinators } from "./topics.ts";
 
 export { pollUpdates } from "./updates.ts";
 export { startCoordinators } from "./topics.ts";
@@ -121,6 +121,9 @@ function onEvent(e: core.CoreEvent): void {
           ? "⏹ Подключённый claude завершился. Напиши что-нибудь — продолжу этот разговор в новой сессии."
           : `⏹ ${name()} завершился. Напиши что-нибудь — продолжу этот разговор.`);
       });
+      break;
+    case "restarted":
+      remindCoordinator(id);
       break;
     case "api-error":
       serial(id, () => say(id, e.retryIn === null

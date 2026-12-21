@@ -47,6 +47,11 @@ const revived = new Map<string, number>();
 
 // Завершившийся координатор продолжает свой разговор. Второе завершение за минуту — поломка запуска,
 // дальше ждём сообщения пользователя.
+// После перезапуска сервера rex координатор продолжает разговор, но фоновые задачи и таймеры сессии пропали.
+export function remindCoordinator(id: string): void {
+  if (isCoordinator(id)) core.send(id, COORDINATOR_RESTARTED);
+}
+
 export async function reviveCoordinator(id: string): Promise<boolean> {
   if (!isCoordinator(id) || Date.now() - (revived.get(id) ?? 0) < 60_000) return false;
   revived.set(id, Date.now());
