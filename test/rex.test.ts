@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guideLink } from "../src/guide.ts";
-import { rexKey } from "../src/rex.ts";
+import { pasteWaiting, rexKey } from "../src/rex.ts";
 
 test("клавиши /keys переводятся в запись rex", () => {
   const cases: Record<string, string> = {
@@ -20,4 +20,13 @@ test("название сессии в ссылке — после #", () => {
   assert.equal(url.pathname, "/rex");
   assert.equal(decodeURIComponent(url.hash.slice(1)), "Слоты & «час» #1");
   assert.equal(new URL(guideLink("")).hash, "");
+});
+
+const box = (input: string) => `──────────── Первое окно ─\n❯ ${input}\n────────────────────────\n\n  paste again to expand`;
+
+test("вставка, оставшаяся в поле ввода, видна на экране", () => {
+  assert.equal(pasteWaiting(box("[Pasted text #1 +22 lines]")), true);
+  assert.equal(pasteWaiting(box("")), false);
+  assert.equal(pasteWaiting(`❯ [Pasted text #1 +22 lines]\n\n✽ Pontificating…\n${box("")}`), false);
+  assert.equal(pasteWaiting("обычная оболочка $"), false);
 });

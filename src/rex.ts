@@ -146,9 +146,31 @@ export async function sendKeys(block: string, keys: string[]): Promise<void> {
   }
 }
 
+// Свёрнутая вставка в поле ввода claude: «❯ [Pasted text #1 +22 lines]», под ней нижняя рамка поля.
+export function pasteWaiting(screen: string): boolean {
+  const lines = screen.split("\n");
+  const input = lines.findLastIndex((l) => l.startsWith("❯"));
+  return input >= 0 && /\[Pasted text #\d+/.test(lines[input]) && lines.slice(input + 1).some((l) => l.startsWith("───"));
+}
+
+// Сразу после запуска claude может пропустить Enter, поэтому он повторяется, пока вставка в поле ввода.
+export async function submit(block: string): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await sendKeys(block, ["Enter"]);
+    await sleep(1000);
+    if (!pasteWaiting(await capture(block, 20))) return;
+    console.error(`[paste ${block}] вставка осталась в поле ввода`);
+  }
+  throw new Error("claude не принял сообщение: оно осталось в поле ввода терминала");
+}
+
 // Вставка через bracketed paste: многострочный текст попадает в claude одним сообщением.
 export async function paste(block: string, text: string): Promise<void> {
-  await rex(["api", "call", "-s", block, "block.event", "-"], JSON.stringify({ block_id: block, event: { type: "paste", payload: { text } } }));
+  await insert(block, text);
   await sleep(200);
-  await sendKeys(block, ["Enter"]);
+  await submit(block);
+}
+
+export async function insert(block: string, text: string): Promise<void> {
+  await rex(["api", "call", "-s", block, "block.event", "-"], JSON.stringify({ block_id: block, event: { type: "paste", payload: { text } } }));
 }
