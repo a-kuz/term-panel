@@ -6,6 +6,7 @@ import { expandHome } from "./util.ts";
 
 export const profiles = [
   { id: "default", name: "Claude", launch: DEFAULT_LAUNCH, provider: "Anthropic" },
+  { id: "opus", name: "Claude Opus", launch: "claude --model opus", provider: "Anthropic" },
   { id: "au", name: "Warlock", launch: "au", provider: "AUDN" },
   { id: "ki", name: "Kimi · ki", launch: "ki", provider: "Moonshot" },
   { id: "ki2", name: "Kimi · ki2", launch: "ki2", provider: "Moonshot" },
