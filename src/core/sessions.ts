@@ -70,9 +70,10 @@ export async function start(id: string, mode: StartMode = {}): Promise<void> {
     flag = `--session-id ${c.claudeSession}`;
   }
   if (codex && mode.resume) c.claudeSession = mode.resume;
+  const name = c.coordinator ?? (mode.resume || mode.continue ? undefined : c.name);
   const cmd = codex
     ? `exec ${shq(process.execPath)} ${shq(ROOT + "/src/core/codex.ts")} ${shq(c.claudeSession!)}`
-    : `${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${c.coordinator ? `--name ${shq(c.coordinator)} ` : ""}${flag}`;
+    : `${c.launch} --plugin-dir ${shq(PLUGIN_DIR)} ${name ? `--name ${shq(name)} ` : ""}${flag}`;
   const inner = `unset ${UNSET_VARS}; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1; cd ${shq(c.cwd)} && ${cmd}`;
   c.terminal = await createTerminal({
     space: c.space ?? "claude", label: sessionName(c), cwd: c.cwd, columns: TERM_COLUMNS, rows: TERM_ROWS,

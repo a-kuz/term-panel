@@ -22,6 +22,8 @@ export interface Conversation {
   space?: string;
   // Имя сессии координатора; роль описана в cc-plugin/coordinator.md.
   coordinator?: string;
+  // Имя новой сессии claude (--name): по нему её находят другие сессии в ListAgents.
+  name?: string;
   verbose: boolean;
   running: boolean;
   // Терминал, который создаёт бот; есть, только пока claude запущен.

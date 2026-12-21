@@ -91,11 +91,11 @@ export async function topicFor(fromId: string, name: string): Promise<string> {
   return id;
 }
 
-// task — первое сообщение нового разговора.
-export async function openTopic(name: string, cwd: string, fromId: string, task = ""): Promise<void> {
+// task — первое сообщение нового разговора. Сессия claude называется как тема.
+export async function openTopic(name: string, cwd: string, fromId: string, task = ""): Promise<string> {
   const launch = launchForChat(parseId(fromId).chat);
   const id = await topicFor(fromId, name);
-  Object.assign(conv(id), { cwd, launch, customLaunch: false });
+  Object.assign(conv(id), { cwd, launch, customLaunch: false, name: topicName(name) });
   core.save();
   await core.start(id);
   await announceStart(id, `▶️ Запускаю ${launchName(launch)} в ${code(shortHome(cwd))}`);
@@ -107,6 +107,16 @@ export async function openTopic(name: string, cwd: string, fromId: string, task 
     const { chat, thread } = parseId(id);
     await say(fromId, `🧵 <a href="https://t.me/c/${String(chat).replace(/^-100/, "")}/${thread}">${esc(name)}</a> · тема ${code(String(thread))}`);
   }
+  return id;
+}
+
+// Тему просит открыть claude (cc-plugin/new-topic). Ответ — строка для него.
+export async function openTopicFor(fromId: string, title: string, task: string): Promise<string> {
+  const { chat } = parseId(fromId);
+  if (isPrivate(fromId) || groupFor(chat)?.forum === false) return "new-topic: в этом чате нет тем";
+  if (!task.trim()) return "new-topic: задача пустая, передайте её через stdin";
+  const id = await openTopic(title, conv(fromId).cwd, fromId, task.trim());
+  return `ok: открыта тема ${parseId(id).thread}, сессия claude «${conv(id).name}» получила задачу`;
 }
 
 export async function changeDir(id: string, cwd: string): Promise<void> {

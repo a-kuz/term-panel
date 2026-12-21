@@ -69,6 +69,11 @@ export function filesSent(requestId: string, result: string): void {
   if (/^[\w-]+$/.test(requestId)) writeAnswer(`send-${requestId}.txt`, result);
 }
 
+// Итог открытия темы для cc-plugin/new-topic: «ok …» или текст ошибки.
+export function topicOpened(requestId: string, result: string): void {
+  if (/^[\w-]+$/.test(requestId)) writeAnswer(`topic-${requestId}.txt`, result);
+}
+
 // Ответы, которые некому забрать: хук прерван раньше, чем ответ записан.
 export function clearAnswers(): void {
   fs.rmSync(ANSWERS_DIR, { recursive: true, force: true });

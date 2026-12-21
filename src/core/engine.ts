@@ -58,6 +58,10 @@ function onHook(id: string, ev: HookEvent): void {
       readTranscript(id);
       emit({ type: "files", id, requestId: ev.request_id, files: ev.files });
       break;
+    case "NewTopic":
+      if (!ev.request_id || !ev.title) break;
+      emit({ type: "new-topic", id, requestId: ev.request_id, title: ev.title, task: ev.task ?? "" });
+      break;
     case "Notification":
       if (ev.notification_type === "idle_prompt") break;
       readTranscript(id);

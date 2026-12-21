@@ -11,5 +11,5 @@ cat <<TEXT
 TEXT
 if [ -n "$CCBOT_COORDINATOR" ]; then
   echo
-  sed -e "s|{{NAME}}|$CCBOT_COORDINATOR|g" -e "s|{{CHAT}}|${CCBOT_CONV%_*}|g" "$(dirname "$0")/coordinator.md"
+  sed -e "s|{{NAME}}|$CCBOT_COORDINATOR|g" -e "s|{{DIR}}|$(dirname "$0")|g" -e "s|{{CHAT}}|${CCBOT_CONV%_*}|g" "$(dirname "$0")/coordinator.md"
 fi

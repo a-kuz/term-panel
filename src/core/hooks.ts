@@ -19,6 +19,9 @@ export interface HookEvent {
   // SendFile от cc-plugin/send-file.
   request_id?: string;
   files?: string[];
+  // NewTopic от cc-plugin/new-topic.
+  title?: string;
+  task?: string;
 }
 
 let pos = 0;

@@ -17,6 +17,8 @@ interface ContentBlock {
 
 interface TranscriptRecord {
   type?: string;
+  // Сообщение другой сессии (SendMessage): kind "peer", имя отправителя и текст.
+  origin?: { kind?: string; name?: string; body?: string };
   isSidechain?: boolean;
   message?: { content?: unknown };
   aiTitle?: string;
@@ -103,7 +105,12 @@ export function readTranscript(id: string): void {
     } catch {
       continue;
     }
-    if (rec.isSidechain || !Array.isArray(rec.message?.content)) continue;
+    if (rec.isSidechain) continue;
+    if (rec.type === "user" && rec.origin?.kind === "peer" && rec.origin.body) {
+      emit({ type: "peer", id, from: rec.origin.name || "сессия claude", body: rec.origin.body });
+      continue;
+    }
+    if (!Array.isArray(rec.message?.content)) continue;
     if (rec.type === "assistant") {
       if (rec.isApiErrorMessage) {
         const text = (rec.message.content as ContentBlock[]).map((b) => b.text ?? "").join("\n");

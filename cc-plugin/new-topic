@@ -1,0 +1,24 @@
+#!/bin/sh
+# Новая тема в группе разговора: new-topic "Название" < задача. Бот открывает тему, запускает в ней
+# claude с задачей из stdin и кладёт итог в $CCBOT_ANSWERS/topic-<id>.txt.
+if [ -z "$CCBOT_CONV" ] || [ -z "$CCBOT_HOOKS" ] || [ -z "$CCBOT_ANSWERS" ]; then
+  echo "new-topic: эта сессия claude запущена не ботом" >&2
+  exit 1
+fi
+[ $# -eq 1 ] && [ -n "$1" ] || { echo 'использование: new-topic "Название" < задача' >&2; exit 1; }
+id="$(date +%s)-$$"
+answer="$CCBOT_ANSWERS/topic-$id.txt"
+line=$(jq -cn --arg id "$id" --arg title "$1" --rawfile task /dev/stdin '{hook_event_name:"NewTopic",request_id:$id,title:$title,task:$task}') || exit 1
+printf '%s\t%s\n' "$CCBOT_CONV" "$line" >> "$CCBOT_HOOKS"
+i=0
+while [ ! -f "$answer" ]; do
+  i=$((i + 1))
+  [ $i -le 240 ] || { echo "new-topic: бот не ответил за 2 минуты" >&2; exit 1; }
+  sleep 0.5
+done
+result=$(cat "$answer")
+rm -f "$answer"
+case "$result" in
+  ok*) echo "$result" ;;
+  *) echo "$result" >&2; exit 1 ;;
+esac

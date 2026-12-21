@@ -13,7 +13,7 @@ import { questionClosed, showQuestion } from "./questions.ts";
 import { useChatNames } from "./telegram-tools.ts";
 import { sendScreen } from "./screen.ts";
 import { say, sendFiles, terminalButton, typing } from "./send.ts";
-import { renameTopic, reviveCoordinator, startCoordinators } from "./topics.ts";
+import { openTopicFor, renameTopic, reviveCoordinator, startCoordinators } from "./topics.ts";
 
 export { pollUpdates } from "./updates.ts";
 export { startCoordinators } from "./topics.ts";
@@ -39,6 +39,7 @@ function onEvent(e: core.CoreEvent): void {
   if (!isPrivate(id) && !groupFor(parseId(id).chat)?.enabled) {
     discardStream(id);
     if (e.type === "files") core.filesSent(e.requestId, "Группа отключена");
+    if (e.type === "new-topic") core.topicOpened(e.requestId, "Группа отключена");
     return;
   }
   const name = () => launchName(core.conversation(id)?.launch ?? "");
@@ -94,6 +95,20 @@ function onEvent(e: core.CoreEvent): void {
         }
         core.filesSent(e.requestId, result);
       });
+      break;
+    case "new-topic":
+      serial(id, async () => {
+        let result;
+        try {
+          result = await openTopicFor(id, e.title, e.task);
+        } catch (err) {
+          result = `ошибка: ${errorMessage(err)}`;
+        }
+        core.topicOpened(e.requestId, result);
+      });
+      break;
+    case "peer":
+      serial(id, () => say(id, `✉️ <b>${esc(e.from)}</b>\n<blockquote expandable>${esc(e.body.slice(0, 3500))}</blockquote>`));
       break;
     case "question-closed":
       serial(id, () => questionClosed(e.requestId));

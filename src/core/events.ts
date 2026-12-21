@@ -33,6 +33,10 @@ export type CoreEvent =
   | { type: "question-closed"; id: string; requestId: string }
   // claude отправляет файлы в чат (cc-plugin/send-file): канал отвечает через filesSent.
   | { type: "files"; id: string; requestId: string; files: string[] }
+  // claude открывает новую тему с задачей (cc-plugin/new-topic): канал отвечает через topicOpened.
+  | { type: "new-topic"; id: string; requestId: string; title: string; task: string }
+  // Сообщение другой сессии claude (SendMessage), пришедшее этому разговору.
+  | { type: "peer"; id: string; from: string; body: string }
   | { type: "exited"; id: string; attached: boolean }
   // Ход оборвался ошибкой связи с API: watchdog напишет «продолжай» через retryIn мс, null — сдался.
   | { type: "api-error"; id: string; message: string; retryIn: number | null; attempt: number }
