@@ -3,13 +3,19 @@ import { emit } from "./events.ts";
 import { onTurnStart } from "./watchdog.ts";
 import type { PendingQuestion } from "./questions.ts";
 
+// done: дошёл ли текст до claude.
+export interface Input {
+  text: string;
+  done: (ok: boolean) => void;
+}
+
 export interface Live {
   // Был SessionStart: claude принимает ввод.
   ready: boolean;
   readyTimer?: NodeJS.Timeout;
   // Ввод, пришедший до готовности claude.
-  pending: string[];
-  inputBuf: string[];
+  pending: Input[];
+  inputBuf: Input[];
   inputTimer?: NodeJS.Timeout;
   busy: boolean;
   busySince: number;

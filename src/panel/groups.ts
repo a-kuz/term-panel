@@ -6,6 +6,7 @@ import type http from "node:http";
 import { PUBLIC_HOST, ROOT, RUN_DIR, telegram } from "../config.ts";
 import { candidates, getProfile, profiles, readGroups, saveGroups, validChatId, type Candidate, type Group } from "../groups.ts";
 import { readJson, send } from "./http.ts";
+import { changeRule, dialogs, watchSnapshot } from "./watch.ts";
 
 export function adminPath(): string {
   const file = path.join(RUN_DIR, "admin.key");
@@ -104,18 +105,24 @@ export async function handleAdmin(req: http.IncomingMessage, res: http.ServerRes
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  const assets: Record<string, string> = { "/": "text/html", "/admin.css": "text/css", "/admin.js": "text/javascript" };
+  const assets: Record<string, string> = { "/": "text/html", "/admin.css": "text/css", "/admin.js": "text/javascript", "/watch.js": "text/javascript" };
   if (req.method === "GET" && Object.hasOwn(assets, route)) {
     const file = route === "/" ? "admin.html" : route.slice(1);
     return send(res, 200, fs.readFileSync(path.join(ROOT, "public", file), "utf8"), { "content-type": assets[route] + "; charset=utf-8" });
   }
   if (req.method === "GET" && route === "/groups") return send(res, 200, snapshot());
-  if (req.method !== "POST" || !["/groups", "/inspect"].includes(route)) return send(res, 404, "not found");
+  if (req.method === "GET" && route === "/watch") return send(res, 200, watchSnapshot());
+  if (req.method === "GET" && route === "/dialogs") return send(res, 200, await dialogs());
+  if (req.method !== "POST" || !["/groups", "/inspect", "/watch"].includes(route)) return send(res, 404, "not found");
   if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, "JSON");
   try {
     const body = await readJson(req);
     if (!body || Array.isArray(body) || typeof body !== "object") throw new Error("Нужен объект JSON");
     if (route === "/inspect") return send(res, 200, await inspectChat(String(body.ref ?? "")));
+    if (route === "/watch") {
+      changeRule(body);
+      return send(res, 200, watchSnapshot());
+    }
     await changeGroup(body);
     send(res, 200, snapshot());
   } catch (e) {

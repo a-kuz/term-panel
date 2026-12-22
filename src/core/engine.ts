@@ -29,7 +29,10 @@ function onHook(id: string, ev: HookEvent): void {
       if (!l.ready) emit({ type: "ready", id, cwd: ev.cwd || c.cwd, sessionId: ev.session_id ?? "" });
       l.ready = true;
       const pending = l.pending.splice(0);
-      if (pending.length) setTimeout(() => deliver(id, pending.join("\n")), 800);
+      if (pending.length) setTimeout(async () => {
+        const ok = await deliver(id, pending.map((p) => p.text).join("\n"));
+        for (const p of pending) p.done(ok);
+      }, 800);
       break;
     }
     case "CodexMessage":

@@ -83,6 +83,27 @@ input,select{min-width:0;width:100%;font-size:16px;background:#101722}
 #sync{padding-inline:0}
 #error,#problem{padding:12px;border-radius:9px;color:#ffbbbb;background:#4f232d;margin-bottom:12px}
 #toast{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#edfaf5;color:#103d30;padding:12px 19px;border-radius:12px;font-weight:550;max-width:92vw;width:max-content;box-shadow:0 8px 30px #0007}
+.alert{padding:12px;border-radius:9px;color:#ffbbbb;background:#4f232d;margin:12px 0}
+#watch{margin-bottom:44px}
+#watch-rules{border:1px solid var(--line);border-radius:16px;background:var(--panel);margin-top:13px}
+#watch-rules:empty{display:none}
+.rule{padding:18px 23px}
+.rule+.rule{border-top:1px solid var(--line)}
+.feed{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:4px 14px;padding-top:10px;font-size:14px}
+.feed>*{overflow-wrap:anywhere}
+.feed small{display:block;color:var(--muted);font-size:12px}
+.feed .bad{color:var(--red)}
+.feed span{color:var(--muted)}
+#watch-modal{width:min(640px,calc(100% - 28px))}
+.pair,.triple{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.triple{grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+#watch-found{max-height:230px;overflow:auto}
+#watch-found .choice{margin:6px 0;padding:9px 12px;justify-content:space-between;gap:10px}
+#watch-found small{color:var(--muted);font-weight:400;flex:none}
+.picked{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 40px;gap:8px;align-items:center;margin-bottom:8px;font-size:14px}
+.picked input,.picked select{font-size:14px;padding:8px}
+.picked>span{overflow-wrap:anywhere}
+#watch-form .danger{margin-right:auto}
 @media(max-width:740px){
  .wrap{width:calc(100% - 32px)}
  .bar{min-height:59px}
@@ -91,6 +112,14 @@ input,select{min-width:0;width:100%;font-size:16px;background:#101722}
  .brand svg{width:27px}
  .heading{align-items:stretch;flex-direction:column;margin:26px 0 16px;gap:17px}
  h1{font-size:27px}
+ .rule{padding:16px}
+ .feed{grid-template-columns:1fr}
+ .picked{grid-template-columns:1fr 1fr 40px;border-bottom:1px solid var(--line);padding-bottom:10px}
+ .picked>span{grid-column:1/3}
+ .picked .icon{grid-column:3;grid-row:1}
+ .picked input{grid-column:1/4}
+ .picked select{font-size:16px}
+ .picked select:last-of-type{grid-column:2/4}
  .card{padding:16px;flex-direction:column;align-items:stretch;gap:13px}
  .controls select{width:0;flex:1}
  .title{font-size:16px}

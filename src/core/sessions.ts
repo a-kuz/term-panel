@@ -11,7 +11,7 @@ import { resetWatch } from "./watchdog.ts";
 import { emit } from "./events.ts";
 import { HOOKS_LOG } from "./hooks.ts";
 import { ANSWERS_DIR } from "./questions.ts";
-import { statusLine } from "./screen.ts";
+import { menuOpen, statusLine } from "./screen.ts";
 import { pidAlive, type RunningClaude } from "./registry.ts";
 
 // Без REX_* хук rex молчит: он просит claude переименовать сессию и поднимает его сам после перезапуска сервера.
@@ -117,39 +117,53 @@ export async function attach(id: string, claude: RunningClaude): Promise<void> {
   live(id).ready = true;
 }
 
-export function deliver(id: string, text: string): void {
+// true — claude принял текст. Ошибка уходит событием error.
+export async function deliver(id: string, text: string): Promise<boolean> {
   const l = live(id);
-  if (!l.ready) {
-    l.pending.push(text);
-    return;
+  if (!l.ready) return new Promise((done) => l.pending.push({ text, done }));
+  try {
+    const c = get(id);
+    await (c.activeLaunch === "codex" && !c.attached ? codexInput(c.claudeSession!, text) : paste(blockOf(c), text));
+    return true;
+  } catch (e) {
+    emit({ type: "error", id, message: errorMessage(e) });
+    return false;
   }
-  const c = get(id);
-  const delivery = c.activeLaunch === "codex" && !c.attached
-    ? codexInput(c.claudeSession!, text) : paste(blockOf(c), text);
-  delivery.catch((e) => emit({ type: "error", id, message: errorMessage(e) }));
+}
+
+// Можно вставить текст, который пользователь не набирал: claude работает и не ждёт выбора на экране,
+// где Enter после вставки подтвердил бы пункт меню.
+export async function acceptsInput(id: string): Promise<boolean> {
+  const c = conversation(id);
+  const l = live(id);
+  if (!c?.running || !l.ready || l.question) return false;
+  const text = await screen(id, 25);
+  return text !== null && !menuOpen(text);
 }
 
 // Подряд пришедшие куски склеиваются в один ввод: длинный текст мессенджеры режут на несколько сообщений.
 // Если claude не работает, он запускается с прошлым разговором.
-export function send(id: string, text: string): void {
+export function send(id: string, text: string): Promise<boolean> {
   const l = live(id);
-  l.inputBuf.push(text);
+  const result = new Promise<boolean>((done) => l.inputBuf.push({ text, done }));
   clearTimeout(l.inputTimer);
   l.inputTimer = setTimeout(async () => {
-    const joined = l.inputBuf.join("\n");
+    const inputs = l.inputBuf;
     l.inputBuf = [];
-    const c = get(id);
-    if (!c.running || !(await isAlive(id))) {
-      try {
+    let ok = false;
+    try {
+      const c = get(id);
+      if (!c.running || !(await isAlive(id))) {
         await restart(id);
         emit({ type: "autostart", id, cwd: c.cwd });
-      } catch (e) {
-        emit({ type: "error", id, message: errorMessage(e) });
-        return;
       }
+      ok = await deliver(id, inputs.map((i) => i.text).join("\n"));
+    } catch (e) {
+      emit({ type: "error", id, message: errorMessage(e) });
     }
-    deliver(id, joined);
+    for (const i of inputs) i.done(ok);
   }, 700);
+  return result;
 }
 
 export function pressKeys(id: string, keys: string[]): Promise<unknown> {

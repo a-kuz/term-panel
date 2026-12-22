@@ -15,6 +15,12 @@ export function menuOptions(screen: string): MenuOption[] {
   return options;
 }
 
+// Последний «❯» на экране — поле ввода, а при открытом меню — пронумерованный пункт под курсором.
+export function menuOpen(screen: string): boolean {
+  const cursor = screen.split("\n").findLast((l) => /^\s*❯/.test(l));
+  return !!cursor && /^\s*❯\s*\d\.\s/.test(cursor);
+}
+
 // Строка статуса хода, например «Determining… (7s · ↓ 78 tokens)».
 export function statusLine(screen: string): string | null {
   for (const line of screen.split("\n").reverse()) {

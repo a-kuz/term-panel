@@ -9,6 +9,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="admin.css">
   <script defer src="admin.js"></script>
+  <script defer src="watch.js"></script>
 </head>
 <body>
   <header><div class="wrap bar">
@@ -23,6 +24,12 @@
     <section id="groups" aria-label="Подключённые группы"></section>
     <div id="empty" hidden><h2>Подключите первую группу</h2><p>Добавьте бота в Telegram и выберите, кто будет отвечать.</p></div>
     <div class="note"><span class="info">i</span><p>Выбор действует для новых тем. Чтобы начать заново с выбранным ИИ в существующей теме, отправьте <code>/open</code>. Пауза отключает обмен сообщениями, сессии в терминале сохраняются.</p></div>
+    <section id="watch" hidden>
+      <div class="row"><div><h2>Мониторинг чатов</h2><p class="hint">Новые сообщения выбранных чатов приходят в разговор бота. Аккаунт пользователя только читает.</p></div>
+        <button id="watch-add">＋ Правило</button></div>
+      <div id="watch-error" class="alert" role="alert" hidden></div>
+      <div id="watch-rules"></div>
+    </section>
     <section class="catalog"><div class="row"><h2>Профили ИИ</h2><button class="quiet" id="reload">↻ Обновить</button></div><div id="profiles"></div></section>
   </main>
   <dialog id="modal" aria-labelledby="modal-title">
@@ -51,6 +58,34 @@
       <div class="actions"><button id="cancel">Отмена</button><button id="remove" class="danger">Отключить</button></div>
     </div>
     <p id="problem" role="alert" hidden></p>
+  </dialog>
+  <dialog id="watch-modal" aria-labelledby="watch-title">
+    <div class="row"><h2 id="watch-title">Новое правило</h2><button id="watch-close" class="icon" aria-label="Закрыть">×</button></div>
+    <form id="watch-form">
+      <div class="pair">
+        <div><label for="watch-group">Куда: группа</label><select id="watch-group" required></select></div>
+        <div><label for="watch-topic">Тема</label><select id="watch-topic" required></select></div>
+      </div>
+      <div id="watch-name-row"><label for="watch-name">Название правила</label><input id="watch-name" autocomplete="off" maxlength="80"></div>
+      <label for="watch-search">Чаты</label>
+      <div id="watch-chats"></div>
+      <input id="watch-search" type="search" autocomplete="off" placeholder="Найти чат по названию или @имени">
+      <div id="watch-found"></div>
+      <div class="pair">
+        <div><label for="watch-mode">Какие сообщения</label><select id="watch-mode"><option value="all">Все</option><option value="mentions">Только обращения</option></select></div>
+        <div><label for="watch-own">Мои сообщения</label><select id="watch-own"><option value="context">Контекст, не будят</option><option value="wake">Как чужие</option><option value="skip">Не присылать</option></select></div>
+      </div>
+      <label for="watch-words">Слова-обращения через запятую</label>
+      <input id="watch-words" autocomplete="off">
+      <p class="hint">Упоминание вас и ответ вам считаются обращением всегда.</p>
+      <div class="triple">
+        <div><label for="watch-quiet">Пауза, с</label><input id="watch-quiet" type="number" min="0" max="86400" required></div>
+        <div><label for="watch-addressedQuiet">При обращении, с</label><input id="watch-addressedQuiet" type="number" min="0" max="86400" required></div>
+        <div><label for="watch-cap">Не дольше, с</label><input id="watch-cap" type="number" min="0" max="86400" required></div>
+      </div>
+      <p id="watch-problem" class="alert" role="alert" hidden></p>
+      <div class="actions"><button type="button" class="danger" id="watch-delete">Удалить</button><button class="primary" id="watch-save">Сохранить</button></div>
+    </form>
   </dialog>
   <div id="toast" role="status" hidden></div>
 </body>
