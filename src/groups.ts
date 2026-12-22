@@ -28,6 +28,8 @@ export interface Group {
   cwd?: string;
   // General ведёт одну постоянную сессию, которая раздаёт задачи темам.
   coordinator?: boolean;
+  // Кому, кроме ALLOWED_USERS, бот отвечает в этой группе.
+  users?: number[];
 }
 
 export const groupFile = path.join(RUN_DIR, "telegram-groups.json");
@@ -47,7 +49,8 @@ export function readGroups(file = groupFile): Group[] {
     || typeof g.title !== "string" || !getProfile(g.profile) || typeof g.enabled !== "boolean"
     || (g.forum !== undefined && typeof g.forum !== "boolean")
     || (g.cwd !== undefined && typeof g.cwd !== "string")
-    || (g.coordinator !== undefined && typeof g.coordinator !== "boolean"))
+    || (g.coordinator !== undefined && typeof g.coordinator !== "boolean")
+    || (g.users !== undefined && !(Array.isArray(g.users) && g.users.every((u) => Number.isSafeInteger(u) && u > 0))))
     || new Set(groups.map(g => g.chatId)).size !== groups.length) {
     throw new Error("Проверьте настройки групп Telegram");
   }
@@ -73,10 +76,13 @@ export const boundDir = (chatId: number): string | undefined => {
 
 export const cwdForChat = (chatId: number): string => boundDir(chatId) ?? DEFAULT_CWD;
 
+export const groupAllows = (group: Group | undefined, userId: number): boolean =>
+  group?.enabled === true && (telegram.allowed.has(userId) || group.users?.includes(userId) === true);
+
 export function allowedChat(chat: { id: number; type: string }, userId?: number): boolean {
-  if (!userId || !telegram.allowed.has(userId)) return false;
-  if (chat.type === "private") return chat.id === userId;
-  return (chat.type === "supergroup" || chat.type === "group") && groupFor(chat.id)?.enabled === true;
+  if (!userId) return false;
+  if (chat.type === "private") return telegram.allowed.has(userId) && chat.id === userId;
+  return (chat.type === "supergroup" || chat.type === "group") && groupAllows(groupFor(chat.id), userId);
 }
 
 export function saveGroups(groups: Group[], file = groupFile): void {

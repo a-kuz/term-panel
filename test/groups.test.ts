@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { allowedChat, getProfile, profiles, readGroups, saveGroups, validChatId } from "../src/groups.ts";
+import { allowedChat, getProfile, groupAllows, profiles, readGroups, saveGroups, validChatId } from "../src/groups.ts";
 import { changeGroup, chatRef } from "../src/panel/groups.ts";
 import { codexArgs } from "../src/core/codex.ts";
 import { parseNew } from "../src/telegram/commands.ts";
@@ -24,12 +24,22 @@ test("группы читаются с диска при смене привяз
   assert.equal(getProfile(readGroups(f)[0].profile)?.launch, "au");
   fs.writeFileSync(f, JSON.stringify([{ ...row, profile: "ki2" }]));
   assert.equal(getProfile(readGroups(f)[0].profile)?.launch, "ki2");
-  for (const data of [[row, row], [{ ...row, profile: "sh -c whoami" }], [{...row, chatId: 1}], {}]) {
+  for (const data of [[row, row], [{ ...row, profile: "sh -c whoami" }], [{...row, chatId: 1}], [{ ...row, users: ["1"] }], {}]) {
     fs.writeFileSync(f, JSON.stringify(data));
     assert.throws(() => readGroups(f));
   }
 });
 
+
+test("users открывает доступ только в своей включённой группе", () => {
+  const group = { chatId: -101, title: "A", profile: "au", enabled: true, users: [987654321] };
+  assert.equal(groupAllows(group, 987654321), true);
+  assert.equal(groupAllows(group, 987654322), false);
+  assert.equal(groupAllows({ ...group, enabled: false }, 987654321), false);
+  assert.equal(groupAllows({ ...group, chatId: -102, users: undefined }, 987654321), false);
+  assert.equal(groupAllows(undefined, 987654321), false);
+  assert.equal(allowedChat({ id: 987654321, type: "private" }, 987654321), false);
+});
 
 test("адреса Telegram разбираются без потери цифр", () => {
   assert.equal(chatRef("https://t.me/c/1234567890/3/8?single"), -1001234567890);
